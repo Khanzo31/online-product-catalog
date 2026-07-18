@@ -17,6 +17,10 @@ export default function ProductInquiryForm({
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [message, setMessage] = useState("");
+
+  // HONEYPOT STATE
+  const [honeypot, setHoneypot] = useState("");
+
   const [status, setStatus] = useState<
     "idle" | "submitting" | "success" | "error"
   >("idle");
@@ -26,6 +30,18 @@ export default function ProductInquiryForm({
     e.preventDefault();
     setStatus("submitting");
     setFeedbackMessage("");
+
+    // HONEYPOT CHECK: If a bot fills out this hidden field, secretly reject it.
+    if (honeypot) {
+      console.warn("Bot activity detected. Form submission blocked.");
+      // We fake a success state so the bot thinks it worked and leaves us alone.
+      setTimeout(() => {
+        setStatus("success");
+        setFeedbackMessage("Thank you! Your inquiry has been received.");
+        if (onSuccess) onSuccess();
+      }, 500);
+      return;
+    }
 
     const strapiUrl =
       process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
@@ -65,7 +81,7 @@ export default function ProductInquiryForm({
     } catch (error) {
       setStatus("error");
       setFeedbackMessage(
-        error instanceof Error ? error.message : "An unknown error occurred."
+        error instanceof Error ? error.message : "An unknown error occurred.",
       );
     }
   };
@@ -92,7 +108,25 @@ export default function ProductInquiryForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className="space-y-5 relative">
+      {/* HONEYPOT FIELD - Invisible to humans, tempting for bots */}
+      <div
+        aria-hidden="true"
+        className="absolute -left-[9999px] opacity-0 z-[-1]"
+        tabIndex={-1}
+      >
+        <label htmlFor="website">Personal Website</label>
+        <input
+          type="text"
+          id="website"
+          name="website"
+          autoComplete="off"
+          tabIndex={-1}
+          value={honeypot}
+          onChange={(e) => setHoneypot(e.target.value)}
+        />
+      </div>
+
       <div>
         <label
           htmlFor="customerName"

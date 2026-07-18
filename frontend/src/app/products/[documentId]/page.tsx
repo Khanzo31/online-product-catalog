@@ -86,6 +86,49 @@ export default async function ProductPage({ params }: PagePromiseProps) {
     notFound();
   }
 
-  // Pass isAdmin status to client
-  return <ProductDetailClient product={product} isAdmin={isAdmin} />;
+  // --- SERVER-SIDE BREADCRUMBS ---
+  const siteUrl = "https://www.alpialcanada.com";
+  const pageUrl = `${siteUrl}/products/${documentId}`;
+
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: siteUrl,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: "Search",
+        item: `${siteUrl}/search`,
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: product.Name,
+        item: pageUrl,
+      },
+    ],
+  };
+
+  return (
+    <>
+      {/* Inject Breadcrumbs directly into the Server HTML Payload */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+
+      {/* Pass the server-calculated URL to the client component */}
+      <ProductDetailClient
+        product={product}
+        isAdmin={isAdmin}
+        pageUrl={pageUrl}
+      />
+    </>
+  );
 }

@@ -2,7 +2,6 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
 
 const COOKIE_CONSENT_KEY = "cookie_consent_status";
 
@@ -10,7 +9,6 @@ export default function CookieConsentBanner() {
   const [isVisible, setIsVisible] = useState(false);
   const bannerRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedElement = useRef<HTMLElement | null>(null);
-  const router = useRouter();
 
   useEffect(() => {
     const consentStatus = localStorage.getItem(COOKIE_CONSENT_KEY);
@@ -29,7 +27,7 @@ export default function CookieConsentBanner() {
 
         const focusableElements =
           bannerRef.current?.querySelectorAll<HTMLElement>(
-            "a[href], button:not([disabled])"
+            "a[href], button:not([disabled])",
           );
         if (!focusableElements) return;
 
@@ -62,7 +60,8 @@ export default function CookieConsentBanner() {
     setIsVisible(false);
 
     if (status === "accepted") {
-      router.refresh();
+      // Announce to the rest of the app (specifically GoogleAnalytics.tsx) that consent was given
+      window.dispatchEvent(new Event("cookie_consent_updated"));
     }
   };
 

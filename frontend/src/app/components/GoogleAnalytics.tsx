@@ -1,59 +1,38 @@
 // frontend/src/app/components/GoogleAnalytics.tsx
-
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
-import Script from "next/script";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { GoogleAnalytics as NextGoogleAnalytics } from "@next/third-parties/google";
 
 const GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_ID;
 
 export default function GoogleAnalytics() {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const [hasConsent, setHasConsent] = useState(false);
 
   useEffect(() => {
-    const consent = localStorage.getItem("cookie_consent_status");
-    if (GA_MEASUREMENT_ID && consent === "accepted") {
-      const url = `${pathname}?${searchParams.toString()}`;
-      // --- THIS IS THE FIX ---
-      // @ts-expect-error - gtag is defined on the window object by the script
-      window.gtag("config", GA_MEASUREMENT_ID, {
-        page_path: url,
-      });
-    }
-  }, [pathname, searchParams]);
+    // 1. Check current status on initial load
+    const checkConsent = () => {
+      const consent = localStorage.getItem("cookie_consent_status");
+      setHasConsent(consent === "accepted");
+    };
 
-  const consent =
-    typeof window !== "undefined"
-      ? localStorage.getItem("cookie_consent_status")
-      : null;
+    checkConsent();
 
-  if (!GA_MEASUREMENT_ID || consent !== "accepted") {
+    // 2. Listen for changes specifically from our Cookie Banner
+    const handleConsentChange = () => {
+      checkConsent();
+    };
+
+    window.addEventListener("cookie_consent_updated", handleConsentChange);
+
+    return () => {
+      window.removeEventListener("cookie_consent_updated", handleConsentChange);
+    };
+  }, []);
+
+  if (!GA_MEASUREMENT_ID || !hasConsent) {
     return null;
   }
 
-  return (
-    <>
-      <Script
-        strategy="afterInteractive"
-        src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
-      />
-      <Script
-        id="google-analytics"
-        strategy="afterInteractive"
-        dangerouslySetInnerHTML={{
-          __html: `
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-
-            gtag('config', '${GA_MEASUREMENT_ID}', {
-                page_path: window.location.pathname,
-            });
-          `,
-        }}
-      />
-    </>
-  );
+  return <NextGoogleAnalytics gaId={GA_MEASUREMENT_ID} />;
 }

@@ -12,6 +12,7 @@ export default function Footer() {
         </p>
 
         <div className="mt-6 flex justify-center items-center gap-x-6 gap-y-3 flex-wrap text-gray-400 text-sm tracking-wide">
+          {/* ANTI-SPAM EMAIL TRICK */}
           <span
             style={{
               direction: "rtl",
@@ -19,7 +20,7 @@ export default function Footer() {
             }}
             className="hover:text-white transition-colors"
           >
-            moc.liamg@adanaclaipia
+            moc.liamg@adanaclaipla
           </span>
 
           <span className="hidden sm:inline text-gray-600">|</span>

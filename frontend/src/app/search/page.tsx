@@ -1,7 +1,8 @@
 // frontend/src/app/search/page.tsx
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import ProductCard from "@/app/components/ProductCard";
 import ProductCardSkeleton from "@/app/components/ProductCardSkeleton";
 import { Product, ProductType, StrapiApiResponse } from "@/types";
@@ -19,6 +20,7 @@ interface FilterContentProps {
   onClearAll: () => void;
 }
 
+// Defined outside main render to prevent input focus loss during re-renders
 const FilterContent = ({
   searchTerm,
   setSearchTerm,
@@ -80,10 +82,19 @@ const FilterContent = ({
   </>
 );
 
-export default function SearchPage() {
-  const [searchTerm, setSearchTerm] = useState("");
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
-  const [selectedType, setSelectedType] = useState("");
+function SearchContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // URL Parameters as Source of Truth
+  const q = searchParams.get("q") || "";
+  const type = searchParams.get("type") || "";
+  const sort = searchParams.get("sort") || "createdAt:desc";
+
+  // Local state for smooth UI typing
+  const [localSearch, setLocalSearch] = useState(q);
+
   const [productTypes, setProductTypes] = useState<ProductType[]>([]);
   const [results, setResults] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
@@ -92,19 +103,50 @@ export default function SearchPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const [statusMessage, setStatusMessage] = useState("Loading products...");
-  const [sortBy, setSortBy] = useState("createdAt:desc");
   const [isMobileFiltersOpen, setIsMobileFiltersOpen] = useState(false);
 
   const strapiUrl =
     process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
 
-  // Debounce logic
+  // Sync back-button URL changes to local input state
+  useEffect(() => {
+    setLocalSearch(q);
+  }, [q]);
+
+  // Handle URL updates cleanly
+  const updateUrlParams = useCallback(
+    (key: string, value: string) => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (value) {
+        params.set(key, value);
+      } else {
+        params.delete(key);
+      }
+      router.push(`${pathname}?${params.toString()}`, { scroll: false });
+    },
+    [searchParams, pathname, router],
+  );
+
+  // Debounce Local Search Input -> Update URL
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedSearchTerm(searchTerm);
+      if (localSearch !== q) {
+        updateUrlParams("q", localSearch);
+      }
     }, 500);
     return () => clearTimeout(timer);
-  }, [searchTerm]);
+  }, [localSearch, q, updateUrlParams]);
+
+  const handleTypeChange = (newType: string) =>
+    updateUrlParams("type", newType);
+
+  const handleSortChange = (newSort: string) => {
+    if (newSort === "createdAt:desc") {
+      updateUrlParams("sort", ""); // Keep URL clean for default
+    } else {
+      updateUrlParams("sort", newSort);
+    }
+  };
 
   const handleSearch = useCallback(
     async (targetPage: number, isNewSearch: boolean = false) => {
@@ -121,17 +163,17 @@ export default function SearchPage() {
         populate: "*",
         "pagination[page]": targetPage.toString(),
         "pagination[pageSize]": PAGE_SIZE.toString(),
-        sort: sortBy,
+        sort: sort,
       });
 
-      if (debouncedSearchTerm.trim()) {
-        const term = debouncedSearchTerm.trim();
+      if (q.trim()) {
+        const term = q.trim();
         params.append("filters[$or][0][Name][$containsi]", term);
         params.append("filters[$or][1][Description][$containsi]", term);
       }
 
-      if (selectedType) {
-        params.append("filters[Product][documentId][$eq]", selectedType);
+      if (type) {
+        params.append("filters[Product][documentId][$eq]", type);
       }
 
       try {
@@ -139,8 +181,7 @@ export default function SearchPage() {
         const res = await fetch(apiUrl);
 
         if (!res.ok) {
-          const errorBody = await res.text();
-          console.error("API Error Response:", errorBody);
+          console.error("API Error Response:", await res.text());
           return;
         }
 
@@ -156,13 +197,12 @@ export default function SearchPage() {
             ? newResults
             : [...prevResults, ...newResults];
 
-          const totalFound = paginationMeta.total;
-          const currentCount = updatedResults.length;
-
-          if (totalFound === 0) {
+          if (paginationMeta.total === 0) {
             setStatusMessage("No products found.");
           } else {
-            setStatusMessage(`Showing ${currentCount} of ${totalFound} items`);
+            setStatusMessage(
+              `Showing ${updatedResults.length} of ${paginationMeta.total} items`,
+            );
           }
 
           return updatedResults;
@@ -175,7 +215,7 @@ export default function SearchPage() {
         setLoadingMore(false);
       }
     },
-    [debouncedSearchTerm, selectedType, sortBy, strapiUrl]
+    [q, type, sort, strapiUrl],
   );
 
   // Fetch Product Types (Categories)
@@ -194,10 +234,10 @@ export default function SearchPage() {
     fetchProductTypes();
   }, [strapiUrl]);
 
-  // Main Search Effect
+  // Main Search Effect - triggers only when URL parameters change
   useEffect(() => {
     handleSearch(1, true);
-  }, [debouncedSearchTerm, selectedType, sortBy, handleSearch]);
+  }, [q, type, sort, handleSearch]);
 
   const loadMore = () => {
     const nextPage = page + 1;
@@ -205,25 +245,29 @@ export default function SearchPage() {
     handleSearch(nextPage, false);
   };
 
-  const handleClearSearch = () => setSearchTerm("");
-  const handleClearType = () => setSelectedType("");
+  const handleClearSearch = () => {
+    setLocalSearch("");
+    updateUrlParams("q", "");
+  };
+
+  const handleClearType = () => handleTypeChange("");
 
   const handleClearAll = () => {
-    handleClearSearch();
-    handleClearType();
+    setLocalSearch("");
+    router.push(pathname, { scroll: false });
   };
 
   const selectedTypeName =
-    productTypes.find((pt) => pt.documentId === selectedType)?.Name || "";
+    productTypes.find((pt) => pt.documentId === type)?.Name || "";
 
   const activeFilters = [];
-  if (debouncedSearchTerm) {
+  if (q) {
     activeFilters.push({
-      label: `Keyword: "${debouncedSearchTerm}"`,
+      label: `Keyword: "${q}"`,
       onClear: handleClearSearch,
     });
   }
-  if (selectedType && selectedTypeName) {
+  if (type && selectedTypeName) {
     activeFilters.push({
       label: `Type: ${selectedTypeName}`,
       onClear: handleClearType,
@@ -268,10 +312,10 @@ export default function SearchPage() {
               Refine Search
             </h2>
             <FilterContent
-              searchTerm={searchTerm}
-              setSearchTerm={setSearchTerm}
-              selectedType={selectedType}
-              setSelectedType={setSelectedType}
+              searchTerm={localSearch}
+              setSearchTerm={setLocalSearch}
+              selectedType={type}
+              setSelectedType={handleTypeChange}
               productTypes={productTypes}
               activeFiltersCount={activeFilters.length}
               onClearAll={handleClearAll}
@@ -317,10 +361,10 @@ export default function SearchPage() {
               </div>
               <div className="flex-1 overflow-y-auto p-6">
                 <FilterContent
-                  searchTerm={searchTerm}
-                  setSearchTerm={setSearchTerm}
-                  selectedType={selectedType}
-                  setSelectedType={setSelectedType}
+                  searchTerm={localSearch}
+                  setSearchTerm={setLocalSearch}
+                  selectedType={type}
+                  setSelectedType={handleTypeChange}
                   productTypes={productTypes}
                   activeFiltersCount={activeFilters.length}
                   onClearAll={handleClearAll}
@@ -374,8 +418,8 @@ export default function SearchPage() {
                 <span className="text-sm text-gray-500 mr-3">Sort by:</span>
                 <select
                   id="sort-by"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
+                  value={sort}
+                  onChange={(e) => handleSortChange(e.target.value)}
                   className="block w-48 pl-3 pr-8 py-2 text-sm border-gray-300 focus:outline-none focus:ring-amber-600 focus:border-amber-600 rounded-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white"
                 >
                   <option value="createdAt:desc">Latest Arrivals</option>
@@ -438,5 +482,19 @@ export default function SearchPage() {
         </main>
       </div>
     </div>
+  );
+}
+
+export default function SearchPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="container mx-auto px-4 py-8 md:py-12 min-h-screen flex items-center justify-center">
+          <div className="animate-spin h-10 w-10 border-4 border-amber-700 border-t-transparent rounded-full"></div>
+        </div>
+      }
+    >
+      <SearchContent />
+    </Suspense>
   );
 }

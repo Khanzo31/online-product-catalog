@@ -25,16 +25,18 @@ const strapiUrl =
 export default function ProductDetailClient({
   product,
   isAdmin,
+  pageUrl, // Passed down from server
 }: {
   product: Product;
   isAdmin: boolean;
+  pageUrl: string;
 }) {
-  const { documentId } = product; // Removed 'id' destructuring as it's no longer needed
+  const { documentId } = product;
   const [relatedProducts, setRelatedProducts] = useState<ProductCardProps[]>(
-    []
+    [],
   );
   const [selectedImage, setSelectedImage] = useState<ProductImage | null>(
-    product.Images?.[0] || null
+    product.Images?.[0] || null,
   );
   const [announcement, setAnnouncement] = useState("");
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -45,13 +47,6 @@ export default function ProductDetailClient({
   const { addFavorite, removeFavorite, isFavorite } = useFavorites();
 
   const [activeTab, setActiveTab] = useState("description");
-
-  const [pageUrl, setPageUrl] = useState("");
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setPageUrl(window.location.href);
-    }
-  }, []);
 
   useEffect(() => {
     const fetchRelatedProducts = async () => {
@@ -66,7 +61,7 @@ export default function ProductDetailClient({
 
       try {
         const res = await fetch(
-          `${strapiUrl}/api/products?${queryParams.toString()}`
+          `${strapiUrl}/api/products?${queryParams.toString()}`,
         );
         if (res.ok) {
           const responseData = await res.json();
@@ -134,13 +129,13 @@ export default function ProductDetailClient({
     setAnnouncement(
       `Now viewing Image ${index + 1} of ${product?.Images?.length}: ${
         image.name
-      }`
+      }`,
     );
   };
 
   const handleThumbnailKeyDown = (
     e: React.KeyboardEvent<HTMLDivElement>,
-    currentIndex: number
+    currentIndex: number,
   ) => {
     if (!product?.Images) return;
     let nextIndex = currentIndex;
@@ -171,7 +166,7 @@ export default function ProductDetailClient({
     if (e) e.stopPropagation();
     if (!Images || Images.length < 2) return;
     const currentIndex = Images.findIndex(
-      (img) => img.id === selectedImage?.id
+      (img) => img.id === selectedImage?.id,
     );
     const nextIndex = (currentIndex + 1) % Images.length;
     const nextImage = Images[nextIndex];
@@ -182,7 +177,7 @@ export default function ProductDetailClient({
     if (e) e.stopPropagation();
     if (!Images || Images.length < 2) return;
     const currentIndex = Images.findIndex(
-      (img) => img.id === selectedImage?.id
+      (img) => img.id === selectedImage?.id,
     );
     const prevIndex = (currentIndex - 1 + Images.length) % Images.length;
     const prevImage = Images[prevIndex];
@@ -194,7 +189,7 @@ export default function ProductDetailClient({
     currency: "CAD",
   });
   const selectedImageIndex = Images?.findIndex(
-    (img) => img.id === selectedImage?.id
+    (img) => img.id === selectedImage?.id,
   );
   const fullSelectedImageUrl = selectedImage
     ? selectedImage.url.startsWith("http")
@@ -216,7 +211,7 @@ export default function ProductDetailClient({
     }))
     .filter(
       (prop) =>
-        prop.value !== undefined && prop.value !== null && prop.value !== ""
+        prop.value !== undefined && prop.value !== null && prop.value !== "",
     );
 
   const nextYear = new Date();
@@ -244,7 +239,7 @@ export default function ProductDetailClient({
     brand: { "@type": "Brand", name: "AlpialCanada" },
     offers: {
       "@type": "Offer",
-      url: `https://www.alpialcanada.com/products/${product.documentId}`,
+      url: pageUrl, // Uses the server-calculated URL
       priceCurrency: "CAD",
       price: product.Price,
       availability: "https://schema.org/InStock",
@@ -275,31 +270,6 @@ export default function ProductDetailClient({
       similarProductsSchema.length > 0 ? similarProductsSchema : undefined,
   };
 
-  const breadcrumbJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      {
-        "@type": "ListItem",
-        position: 1,
-        name: "Home",
-        item: "https://www.alpialcanada.com/",
-      },
-      {
-        "@type": "ListItem",
-        position: 2,
-        name: "Search",
-        item: "https://www.alpialcanada.com/search",
-      },
-      {
-        "@type": "ListItem",
-        position: 3,
-        name: product.Name,
-        item: pageUrl,
-      },
-    ],
-  };
-
   const getAltText = (img: ProductImage, index: number) => {
     if (img.alternativeText) return img.alternativeText;
     return `${Name} - View ${index + 1} of ${Images?.length || 0}`;
@@ -316,12 +286,6 @@ export default function ProductDetailClient({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
       />
-      {pageUrl && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
-        />
-      )}
 
       <Lightbox
         open={lightboxOpen}
@@ -336,7 +300,6 @@ export default function ProductDetailClient({
         }}
       />
 
-      {/* Removed numericId prop */}
       <AdminControls documentId={documentId} isAdmin={isAdmin} />
 
       <main className="container mx-auto px-4 py-12 sm:px-6 lg:px-8 mb-16 md:mb-0">
@@ -407,8 +370,22 @@ export default function ProductDetailClient({
                 </div>
               )}
 
-              <div className="absolute bottom-4 right-4 bg-black/50 text-white text-xs px-2 py-1 rounded opacity-0 hover:opacity-100 transition-opacity pointer-events-none">
-                Click to Zoom
+              {/* Added Magnifying Glass Micro-Interaction */}
+              <div className="absolute top-4 right-4 bg-white/80 dark:bg-black/50 p-2 rounded-full text-stone-600 dark:text-white opacity-0 group-hover:opacity-100 transition-opacity shadow-sm pointer-events-none">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="h-5 w-5"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"
+                  />
+                </svg>
               </div>
 
               {Images && Images.length > 1 && (
@@ -619,7 +596,7 @@ export default function ProductDetailClient({
             </div>
 
             <div className="mt-8">
-              {pageUrl && <SocialShareButtons url={pageUrl} title={Name} />}
+              <SocialShareButtons url={pageUrl} title={Name} />
             </div>
 
             <Link
