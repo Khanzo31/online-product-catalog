@@ -1,33 +1,55 @@
 // frontend/src/app/actions/admin.ts
 "use server";
 
-import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import {
+  clearAdminSessionCookie,
+  isAdminAuthenticated,
+} from "@/lib/adminAuth";
+import { STRAPI_URL } from "@/lib/strapi";
 
-const strapiUrl =
-  process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
+const SAFE_DOCUMENT_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export async function deleteProduct(documentId: string) {
-  // 1. Security Check: Verify the admin cookie exists
-  const cookieStore = await cookies();
-  const password = cookieStore.get("dashboard_password")?.value;
-
-  if (password !== process.env.DASHBOARD_PASSWORD) {
+  if (!(await isAdminAuthenticated())) {
     return { success: false, message: "Unauthorized" };
   }
 
+  if (!SAFE_DOCUMENT_ID_REGEX.test(documentId)) {
+    return { success: false, message: "Invalid product identifier" };
+  }
+
+  const apiToken = process.env.STRAPI_API_TOKEN;
+  if (!apiToken) {
+    console.error("STRAPI_API_TOKEN is not configured.");
+    return { success: false, message: "Server configuration error" };
+  }
+
   try {
-    // 2. Call Strapi API to delete
-    const res = await fetch(`${strapiUrl}/api/products/${documentId}`, {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${process.env.STRAPI_API_TOKEN}`,
+    const res = await fetch(
+      `${STRAPI_URL}/api/products/${encodeURIComponent(documentId)}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+        },
+        cache: "no-store",
       },
-    });
+    );
 
     if (!res.ok) {
-      throw new Error("Failed to delete product in Strapi");
+      console.error(`Strapi delete failed: HTTP ${res.status}`);
+      return { success: false, message: "Failed to delete product" };
     }
+
+    // Immediately invalidate cached public views & sitemap
+    revalidatePath("/");
+    revalidatePath("/search");
+    revalidatePath("/sitemap.xml");
+    revalidatePath("/collections/[category]", "page");
+    revalidatePath("/products/[slug]", "page");
+    revalidatePath("/dashboard");
 
     return { success: true };
   } catch (error) {
@@ -37,6 +59,6 @@ export async function deleteProduct(documentId: string) {
 }
 
 export async function logoutAdmin() {
-  (await cookies()).delete("dashboard_password");
+  await clearAdminSessionCookie();
   redirect("/");
 }

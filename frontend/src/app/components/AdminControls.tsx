@@ -4,18 +4,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteProduct } from "@/app/actions/admin";
+import { useAdmin } from "@/app/context/AdminContext";
 import toast from "react-hot-toast";
 
 interface AdminControlsProps {
   documentId: string;
-  isAdmin: boolean;
 }
 
-// Note: 'numericId' removed as it is not needed for the list view link
-export default function AdminControls({
-  documentId,
-  isAdmin,
-}: AdminControlsProps) {
+export default function AdminControls({ documentId }: AdminControlsProps) {
+  const { isAdmin } = useAdmin();
   const [isDeleting, setIsDeleting] = useState(false);
   const router = useRouter();
 
@@ -24,7 +21,7 @@ export default function AdminControls({
   const handleDelete = async () => {
     if (
       !confirm(
-        "Are you sure you want to PERMANENTLY DELETE this product? This cannot be undone."
+        "Are you sure you want to PERMANENTLY DELETE this product? This cannot be undone.",
       )
     ) {
       return;
@@ -47,8 +44,8 @@ export default function AdminControls({
     process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://localhost:1337";
   const editUrl = `${strapiBase.replace(
     "/api",
-    ""
-  )}/admin/content-manager/collection-types/api::product.product`;
+    "",
+  )}/admin/content-manager/collection-types/api::product.product/${documentId}`;
 
   return (
     <div className="fixed bottom-4 right-4 z-50 flex gap-2 animate-fade-in-up">
@@ -57,7 +54,8 @@ export default function AdminControls({
         target="_blank"
         rel="noopener noreferrer"
         className="bg-blue-600 text-white p-3 rounded-full shadow-lg hover:bg-blue-700 hover:scale-105 transition-all"
-        title="Open Product List in Strapi"
+        title="Edit Product in Strapi"
+        aria-label="Edit Product in Strapi"
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -76,10 +74,12 @@ export default function AdminControls({
       </a>
 
       <button
+        type="button"
         onClick={handleDelete}
         disabled={isDeleting}
         className="bg-red-600 text-white p-3 rounded-full shadow-lg hover:bg-red-700 hover:scale-105 transition-all disabled:bg-gray-400"
         title="Delete Product"
+        aria-label="Delete Product"
       >
         {isDeleting ? (
           <div className="h-6 w-6 border-2 border-white border-t-transparent rounded-full animate-spin" />

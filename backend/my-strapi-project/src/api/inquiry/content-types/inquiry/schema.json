@@ -7,18 +7,23 @@
     "displayName": "Inquiry"
   },
   "options": {
-    "draftAndPublish": true
+    "draftAndPublish": false
   },
   "pluginOptions": {},
   "attributes": {
     "CustomerName": {
-      "type": "string"
+      "type": "string",
+      "required": true,
+      "maxLength": 120
     },
     "CustomerEmail": {
-      "type": "email"
+      "type": "email",
+      "required": true
     },
     "Message": {
-      "type": "text"
+      "type": "text",
+      "required": true,
+      "maxLength": 5000
     },
     "Product": {
       "type": "relation",

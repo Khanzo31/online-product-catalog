@@ -1,7 +1,7 @@
-// frontend/src/app/products/[documentId]/opengraph-image.tsx
-
+// frontend/src/app/products/[slug]/opengraph-image.tsx
 import { ImageResponse } from "next/og";
-import { Product } from "@/types";
+import type { Product } from "@/types";
+import { extractDocumentId } from "@/lib/seo";
 
 export const runtime = "edge";
 
@@ -16,19 +16,33 @@ const strapiUrl =
   process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
 
 async function getProduct(documentId: string): Promise<Product | null> {
-  const res = await fetch(
-    `${strapiUrl}/api/products?filters[documentId][$eq]=${documentId}&populate=Images`
-  );
-  const data = await res.json();
-  return data.data?.[0] || null;
+  try {
+    const res = await fetch(
+      `${strapiUrl}/api/products?filters[documentId][$eq]=${encodeURIComponent(
+        documentId,
+      )}&populate=Images`,
+      { next: { revalidate: 3600 } },
+    );
+
+    if (!res.ok) {
+      return null;
+    }
+
+    const data = await res.json();
+    return data.data?.[0] || null;
+  } catch (error) {
+    console.error("OpenGraph image fetch error:", error);
+    return null;
+  }
 }
 
 export default async function Image({
   params,
 }: {
-  params: Promise<{ documentId: string }>;
+  params: Promise<{ slug: string }>;
 }) {
-  const { documentId } = await params;
+  const { slug } = await params;
+  const documentId = extractDocumentId(slug);
   const product = await getProduct(documentId);
 
   if (!product) {
@@ -36,21 +50,34 @@ export default async function Image({
       (
         <div
           style={{
-            fontSize: 48,
-            background: "#f5f5f4", // stone-100
+            fontSize: 52,
+            background: "#f5f5f4",
             width: "100%",
             height: "100%",
             display: "flex",
+            flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            color: "#444",
+            color: "#1c1917",
             fontFamily: "serif",
           }}
         >
-          AlpialCanada
+          <div style={{ display: "flex", fontWeight: 700 }}>AlpialCanada</div>
+          <div
+            style={{
+              display: "flex",
+              fontSize: 24,
+              color: "#b45309",
+              marginTop: 16,
+              letterSpacing: "3px",
+              textTransform: "uppercase",
+            }}
+          >
+            Ottawa • Diecast, Antiques & Collectibles
+          </div>
         </div>
       ),
-      { ...size }
+      { ...size },
     );
   }
 
@@ -60,24 +87,26 @@ export default async function Image({
       : `${strapiUrl}${product.Images[0].url}`
     : null;
 
-  const priceFormatter = new Intl.NumberFormat("en-US", {
+  const priceFormatter = new Intl.NumberFormat("en-CA", {
     style: "currency",
     currency: "CAD",
   });
+
+  const titleFontSize =
+    product.Name.length > 55 ? 36 : product.Name.length > 35 ? 44 : 54;
 
   return new ImageResponse(
     (
       <div
         style={{
-          background: "#f5f5f4", // stone-100
+          background: "#f5f5f4",
           width: "100%",
           height: "100%",
           display: "flex",
           flexDirection: "row",
-          fontFamily: "Times New Roman, serif", // Enforce serif
+          fontFamily: "serif",
         }}
       >
-        {/* Left Side: Image */}
         <div
           style={{
             width: "50%",
@@ -121,7 +150,6 @@ export default async function Image({
           )}
         </div>
 
-        {/* Right Side: Details */}
         <div
           style={{
             width: "50%",
@@ -135,10 +163,11 @@ export default async function Image({
         >
           <div
             style={{
+              display: "flex",
               fontSize: 20,
-              color: "#b45309", // amber-700
-              marginBottom: 15,
-              fontWeight: 400,
+              color: "#b45309",
+              marginBottom: 16,
+              fontWeight: 700,
               textTransform: "uppercase",
               letterSpacing: "4px",
             }}
@@ -147,42 +176,41 @@ export default async function Image({
           </div>
           <div
             style={{
-              fontSize: 56,
-              fontWeight: 700,
-              color: "#1c1917", // stone-900
-              lineHeight: 1,
-              marginBottom: 30,
               display: "flex",
+              fontSize: titleFontSize,
+              fontWeight: 700,
+              color: "#1c1917",
+              lineHeight: 1.1,
+              marginBottom: 28,
             }}
           >
             {product.Name}
           </div>
           <div
             style={{
-              fontSize: 42,
-              color: "#44403c", // stone-700
-              fontWeight: 400,
-              fontStyle: "italic",
+              display: "flex",
+              fontSize: 40,
+              color: "#7f1d1d",
+              fontWeight: 700,
             }}
           >
-            {priceFormatter.format(product.Price)}
+            {`${priceFormatter.format(product.Price || 0)} CAD`}
           </div>
           <div
             style={{
-              marginTop: 60,
+              display: "flex",
+              marginTop: 52,
               fontSize: 16,
               color: "#78716c",
               textTransform: "uppercase",
-              letterSpacing: "1px",
+              letterSpacing: "1.5px",
             }}
           >
-            Antiques & Collectibles
+            Ottawa, Canada • Local Pickup Available
           </div>
         </div>
       </div>
     ),
-    {
-      ...size,
-    }
+    { ...size },
   );
 }

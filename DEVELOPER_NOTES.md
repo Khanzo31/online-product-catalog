@@ -1,83 +1,42 @@
+<!-- DEVELOPER_NOTES.md -->
 # Developer Notes & Technical Architecture
 
-This document serves as the technical guide for the AlpialCanada Online Product Catalog. The project has evolved from a basic MVP to a sophisticated gallery application with administrative features and advanced SEO.
+This document is the technical guide for the AlpialCanada Online Product Catalog (Ottawa, Canada).
 
 ## Critical Project Configuration
 
-Any future development MUST adhere to the following established patterns:
+1. **Strapi API Token Permissions (CRITICAL)**
+   - `STRAPI_API_TOKEN` in `frontend/.env.local` and Vercel must have **Full Access** (required for `DELETE /api/products/:id`, server-side inquiry creation `POST /api/inquiries`, dashboard stats, and `GET /api/products/top-viewed`).
+   - Public Strapi `Inquiry.create` permission should be **disabled** once deployed, because inquiries are proxied securely through Next.js (`POST /api/inquiries`).
 
-1.  **Strapi API Token Permissions (CRITICAL)**
+2. **Next.js Image Optimization & Security Headers (`frontend/next.config.ts`)**
+   - `unoptimized: process.env.NODE_ENV === "development"` prevents SSRF errors against `127.0.0.1:1337` in local dev while keeping AVIF/WebP optimization enabled in production (`res.cloudinary.com`).
+   - Standard security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) are configured globally.
+   - Public collage assets in `frontend/public/` are optimized `.webp` files; `frontend/scripts/optimize-assets.mjs` can regenerate optimized collages, `og-default.jpg`, and Android manifest icons via `sharp`.
 
-    - The `STRAPI_API_TOKEN` in `.env.local` (and Vercel) must have **Full Access** (or at least `Delete` permissions on Products).
-    - If this is set to Read-Only, the "Delete Product" feature in the frontend admin tools will fail with a 403 Forbidden error.
+3. **Admin Auth & Edge/ISR Caching Architecture**
+   - **Signed Sessions (`frontend/src/lib/adminAuth.ts`):** Admin login issues an HMAC-SHA256 signed `alpial_admin_session` cookie (`httpOnly`, `sameSite: "lax"`, `secure` in prod, 24h server-enforced TTL) verified with SHA-256 + `crypto.timingSafeEqual`. Plaintext passwords are never stored in cookies.
+   - **Brute-Force Throttling (`frontend/src/app/dashboard/actions.ts`):** Limits failed logins to 5 attempts per IP per 15-minute window.
+   - **Static/ISR Preservation:** `RootLayout` does **not** call `cookies()`. Instead, `AdminProvider` (`frontend/src/app/context/AdminContext.tsx`) checks `GET /api/admin/session` client-side so public pages (`/`, `/collections/*`, `/products/*`, `/sitemap.xml`) remain CDN/ISR-cacheable.
+   - **Cache Revalidation (`frontend/src/app/actions/admin.ts`):** `deleteProduct` re-verifies the signed session cookie on the server, deletes the item in Strapi, and calls `revalidatePath` across `/`, `/search`, `/collections/[category]`, `/products/[slug]`, `/sitemap.xml`, and `/dashboard`.
 
-2.  **Next.js Image Optimization (Local vs Production)**
+4. **Server-Side Inquiry Proxy & Email Lifecycles**
+   - `ProductInquiryForm` posts to `POST /api/inquiries` (`frontend/src/app/api/inquiries/route.ts`), which validates fields, enforces a server-side honeypot and per-IP rate limit (5 inquiries / 15 min), and forwards authenticated requests to Strapi.
+   - `Inquiry` has `draftAndPublish: false` (`backend/my-strapi-project/src/api/inquiry/content-types/inquiry/schema.json`) to prevent duplicate rows/emails.
+   - `lifecycles.ts` uses Strapi v5 `strapi.documents(...)`, escapes all user HTML, and sends separate Admin notification (with `replyTo`) and Customer confirmation emails via Resend (no BCC admin-note leak).
 
-    - In `frontend/next.config.ts`, we set `unoptimized: process.env.NODE_ENV === "development"`.
-    - **Reason:** Next.js security blocks fetching images from private IPs (`127.0.0.1`) by default. Disabling optimization locally fixes the broken images during development without compromising production security.
+5. **View Tracking & Private Analytics**
+   - `POST /api/products/:id/increment-view` (`backend/my-strapi-project/src/api/product/controllers/product.ts`) accepts Strapi v5 `documentId` (or legacy numeric `id`), applies a 60s per-IP cooldown, syncs draft & published rows, and preserves `updatedAt`.
+   - `GET /api/products/top-viewed` is token-authenticated so `ViewCount` remains `"private": true` on public endpoints while powering the Admin Dashboard leaderboard.
 
-3.  **Admin Architecture**
+6. **Tailwind CSS v4, TypeScript & ESLint 9**
+   - `frontend/src/app/globals.css` configures Tailwind v4 via `@import "tailwindcss";`, `@plugin "@tailwindcss/typography";`, and `@theme inline` mapping `--font-inter` and `--font-lora`. Legacy `tailwind.config.js` was removed.
+   - `frontend/src/types/css.d.ts` declares `*.css` side-effect imports for TypeScript 5.6+, and `.vscode/css_data.json` + `.vscode/settings.json` register Tailwind v4 at-rules for VS Code.
+   - `frontend/eslint.config.mjs` uses Next.js 16 native flat config (`npm run lint` runs `eslint .`).
+   - `localStorage`-backed client state (`FavoritesContext`, `RecentlyViewed`, `CookieConsentBanner`) uses React 19's `useSyncExternalStore` to prevent hydration races and satisfy `react-hooks/set-state-in-effect`.
 
-    - **Security:** We do **not** expose the admin cookie to the client browser.
-    - **Mechanism:** `frontend/src/app/layout.tsx` (Server Component) checks the `dashboard_password` cookie securely. It then passes a boolean `isAdmin` prop to `MainLayoutClient.tsx`.
-    - **Visibility:** Components like `AdminToolbar` and `AdminControls` rely on this boolean prop to render UI elements.
-    - **Action Security:** The actual deletion logic (`actions/admin.ts`) re-verifies the cookie on the server before making any API calls to Strapi.
-
-4.  **Centralized Types**
-
-    - Do not define interfaces like `Product` or `ProductImage` inside individual component files.
-    - Import them from `@/types` which maps to `frontend/src/types/index.ts`.
-
-5.  **Strapi API Structure**
-    - Strapi v5 returns a flat structure (`response.data`). We do not use the nested `attributes` structure found in v4 documentation.
-
-## Theme & UI Standards
-
-- **Aesthetic:** Antique Gallery
-- **Palette:**
-  - **Primary Action:** Deep Mahogany (`bg-red-900`) - Used for buttons and primary calls to action.
-  - **Secondary:** Amber/Bronze (`text-amber-700`) - Used for links, badges, and borders.
-  - **Backgrounds:** Stone/Warm Grey (`bg-stone-50`, `bg-stone-100`) - Replaces sterile white/gray backgrounds.
-- **Typography:** Product titles and Headings use `font-serif` (Lora). Capitalization is enforced via CSS (`capitalize`) to handle inconsistent data entry.
-
-## Key Feature Implementations
-
-### 1. Dynamic OpenGraph Images
-
-- **File:** `src/app/products/[documentId]/opengraph-image.tsx`
-- **Function:** Automatically generates a branded social media image (PNG) on the fly for every product url, overlaying the price and name onto the product image.
-
-### 2. Search & Filtering
-
-- **Logic:** The `FilterContent` component is defined _outside_ the main render loop in `SearchPage.tsx` to prevent input focus loss during re-renders.
-- **Sorting:** Defaults to `createdAt:desc` to show the newest arrivals first.
-
-### 3. Sitemap Segmentation
-
-- **Files:** `app/sitemap.ts` (Static pages) and `app/products/sitemap.ts` (Product pages).
-- **Purpose:** Keeps the sitemap organized and scalable as the inventory grows.
-
-## Recent Debugging Resolutions
-
-### 1. Search Bar Focus Loss
-
-- **Problem:** Typing one letter in the search bar caused the input to lose focus.
-- **Resolution:** The Filter component was being re-declared inside the component body. It was moved outside to ensure React preserves the DOM state.
-
-### 2. Dashboard Layout Shift
-
-- **Problem:** The header resizing on scroll caused a layout shift loop (spasm).
-- **Resolution:** The Header position was changed to `fixed`, and padding was applied to the `MainLayoutClient` to compensate.
-
-### 3. SSRF Image Error
-
-- **Problem:** "Image resolved to private IP" error in local development.
-- **Resolution:** Disabled Next.js image optimization in development mode via `next.config.ts`.
-
----
-
-## Dependency Status
-
-- **Next.js:** v16.x (Patched for CVE-2025-55182)
-- **React:** v19.x
-- **Tailwind:** v4
+7. **Shared Frontend Modules**
+   - `frontend/src/types/index.ts` — Centralized Strapi v5 TypeScript interfaces.
+   - `frontend/src/lib/seo.ts` — Site metadata constants, slug helpers (`buildProductSlug`, `extractDocumentId`, `getProductPath`, `getCategoryPath`), CAD price formatting, and Markdown stripping.
+   - `frontend/src/lib/strapi.ts` — Centralized server-side Strapi v5 fetchers with ISR caching and pagination.
+   - `frontend/src/lib/analytics.ts` — Consent-safe GA4 event helpers (`view_item`, `generate_lead`, `add_to_wishlist`, `search`).

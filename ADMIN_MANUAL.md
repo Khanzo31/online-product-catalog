@@ -1,50 +1,35 @@
+<!-- ADMIN_MANUAL.md -->
 # Admin Manual: "God Mode" & Dashboard
 
-This guide explains how to use the administrative features of the AlpialCanada website.
+This guide explains how to manage the AlpialCanada website and catalog.
 
 ## 1. Accessing the Dashboard
 
-1.  Navigate to `/dashboard` (e.g., `alpialcanada.com/dashboard`).
-2.  Enter your secure **Admin Password**.
-3.  Upon success, you will see the **Overview Panel** showing total inventory and recent inquiries.
+1. Navigate to `/dashboard` (e.g., `https://www.alpialcanada.com/dashboard`).
+2. Enter your **Admin Password**. *(Note: 5 consecutive failed attempts trigger a 15-minute lockout for security.)*
+3. Once signed in, the **Overview Panel** displays:
+   - **Total Inventory** & **Total Inquiries**
+   - **Product Views** (cumulative listing views)
+   - **Most Viewed Listings** leaderboard (showing which items attract the most attention)
+   - **Recent Inquiries** with direct product links and one-click email **Reply** buttons
 
 ## 2. "God Mode" (Frontend Admin Tools)
 
-When logged in, the website transforms into an administration tool.
+While signed in, a **Red Admin Toolbar** appears at the top of public pages with quick links to **Go to Dashboard** and **Log Out**.
 
-### The Admin Toolbar
-
-A **Red Bar** will appear at the very top of the screen on every page.
-
-- **Indicator:** Confirms "ADMIN MODE ACTIVE".
-- **Go to Dashboard:** Quick link back to the stats area.
-- **Log Out:** Securely clears your session cookie.
-
-### Managing Products Directly
-
-Navigate to any single product page on the website. You will see floating buttons in the **bottom-right corner**:
-
-1.  **Blue Pencil Icon (Edit):**
-
-    - Opens a new tab taking you directly to the **Strapi Admin Panel**.
-    - _Note:_ You must be logged into Strapi for this to work.
-
-2.  **Red Trash Icon (Delete):**
-    - **Action:** Permanently removes the item from the database.
-    - **Safety:** A browser popup will ask for confirmation ("Are you sure...?").
-    - **Result:** The item is deleted, and you are redirected to the Dashboard.
+On any product page, two floating action buttons appear in the **bottom-right corner**:
+1. **Blue Pencil Icon (Edit):** Opens that exact product entry directly in the **Strapi Admin Panel** (you must be signed into Strapi).
+2. **Red Trash Icon (Delete):** Prompts for confirmation, permanently deletes the item from Strapi, immediately refreshes cached catalog/sitemap pages, and redirects you to the Dashboard. Any visitor clicking an old link to that deleted item will see a helpful *"This Item Is No Longer Available"* page with live available listings.
 
 ## 3. Handling Inquiries
 
-Inquiries are viewable on the Dashboard.
+- New inquiries trigger an instant email to the owner (with `Reply-To` set to the customer) and a clean confirmation email to the customer.
+- Visitors can also call or text **613-302-0549** directly from any product page to arrange local pickup in Ottawa.
 
-- **Reply:** Click the "Reply" button on any inquiry card. This opens your default email client (Gmail, Outlook) with the:
-  - **To:** Customer's email.
-  - **Subject:** Pre-filled (e.g., "Re: Inquiry about Vintage Truck").
-- **Context:** The card displays the specific product the customer asked about. Click the product name to view the listing.
+## 4. Cross-Promoting With Kijiji & Facebook Marketplace
 
-## 4. Adding New Products
-
-1.  Go to the **Dashboard**.
-2.  Click the **"Open Admin Panel →"** button in the "Manage Content" card.
-3.  This opens Strapi. Go to **Content Manager** -> **Product** -> **Create New Entry**.
+To get maximum value out of your website alongside Kijiji and Facebook Marketplace, include direct collection links in your ads and replies:
+- Full Catalog: `https://www.alpialcanada.com/search`
+- Diecast Cars: `https://www.alpialcanada.com/collections/diecast`
+- Antiques: `https://www.alpialcanada.com/collections/antiques`
+- Collectibles: `https://www.alpialcanada.com/collections/collectibles`

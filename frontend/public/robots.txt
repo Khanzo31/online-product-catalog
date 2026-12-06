@@ -1,10 +1,10 @@
-# robots.txt for AlpialCanada
+# frontend/public/robots.txt
+# Robots.txt for AlpialCanada (https://www.alpialcanada.com)
 
 User-agent: *
+Allow: /
+Disallow: /dashboard
 Disallow: /dashboard/
-Disallow: /_next/
-Disallow: /favicon.ico
-Disallow: /site.webmanifest
+Disallow: /api/
 
-# Location of the sitemap (Corrected typo)
 Sitemap: https://www.alpialcanada.com/sitemap.xml

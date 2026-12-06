@@ -4,8 +4,18 @@ import { Inter, Lora } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 import { FavoritesProvider } from "@/app/context/FavoritesContext";
+import { AdminProvider } from "@/app/context/AdminContext";
 import MainLayoutClient from "@/app/components/MainLayoutClient";
-import { cookies } from "next/headers"; // Import cookies
+import {
+  BUSINESS_CITY,
+  BUSINESS_COUNTRY,
+  BUSINESS_PHONE,
+  BUSINESS_REGION,
+  DEFAULT_OG_IMAGE,
+  SITE_NAME,
+  SITE_URL,
+} from "@/lib/seo";
+import { getProductTypes } from "@/lib/strapi";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -16,48 +26,42 @@ const inter = Inter({
 const lora = Lora({
   subsets: ["latin"],
   variable: "--font-lora",
-  weight: ["400", "700"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://www.alpialcanada.com"),
-  alternates: {
-    canonical: "/",
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "AlpialCanada | Diecast Cars, Antiques & Collectibles in Ottawa",
+    template: "%s | AlpialCanada",
   },
-  title: "AlpialCanada | Antiques & Collectibles",
   description:
-    "Discover a curated collection of unique antiques, vintage toys, and rare collectibles at AlpialCanada. Browse our online catalog to find your next treasure today.",
-
+    "Discover a curated Ottawa collection of diecast model cars, vintage toys, antiques, and rare collectibles at AlpialCanada. Browse our online catalog today.",
   manifest: "/site.webmanifest",
-
   openGraph: {
-    title: "AlpialCanada | Antiques & Collectibles",
+    title: "AlpialCanada | Diecast Cars, Antiques & Collectibles in Ottawa",
     description:
-      "A curated online catalog of unique antiques, vintage toys, and rare collectibles.",
-    url: "https://www.alpialcanada.com",
-    siteName: "AlpialCanada",
-    images: [
-      {
-        url: "/product-collage-1.png",
-        width: 1200,
-        height: 630,
-        alt: "A collage of collectible die-cast cars and antiques.",
-      },
-    ],
-    locale: "en_US",
+      "A curated Ottawa catalog of diecast model cars, vintage toys, antiques, and rare collectibles.",
+    url: SITE_URL,
+    siteName: SITE_NAME,
+    images: [DEFAULT_OG_IMAGE],
+    locale: "en_CA",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "AlpialCanada | Antiques & Collectibles",
+    title: "AlpialCanada | Diecast Cars, Antiques & Collectibles in Ottawa",
     description:
-      "A curated online catalog of unique antiques, vintage toys, and rare collectibles.",
-    images: ["/product-collage-1.png"],
+      "A curated Ottawa catalog of diecast model cars, vintage toys, antiques, and rare collectibles.",
+    images: [DEFAULT_OG_IMAGE.url],
   },
-
   icons: {
-    icon: "/favicon.ico",
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/favicon-32x32.png", type: "image/png", sizes: "32x32" },
+      { url: "/favicon-16x16.png", type: "image/png", sizes: "16x16" },
+    ],
     apple: "/apple-touch-icon.png",
   },
 };
@@ -67,33 +71,58 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // --- SERVER-SIDE ADMIN CHECK ---
-  const cookieStore = await cookies();
-  const password = cookieStore.get("dashboard_password")?.value;
-  const isAdmin = password === process.env.DASHBOARD_PASSWORD;
+  // Cached for 1 hour (ISR-safe — does NOT force dynamic rendering)
+  const productTypes = await getProductTypes();
 
-  const jsonLd = {
+  const structuredData = {
     "@context": "https://schema.org",
-    "@type": "WebSite",
-    url: "https://www.alpialcanada.com/",
-    name: "AlpialCanada",
-    potentialAction: {
-      "@type": "SearchAction",
-      target: {
-        "@type": "EntryPoint",
-        urlTemplate:
-          "https://www.alpialcanada.com/search?q={search_term_string}",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_URL}/#website`,
+        url: `${SITE_URL}/`,
+        name: SITE_NAME,
+        description:
+          "Curated online catalog of diecast cars, antiques, vintage toys, and collectibles in Ottawa, Canada.",
+        potentialAction: {
+          "@type": "SearchAction",
+          target: {
+            "@type": "EntryPoint",
+            urlTemplate: `${SITE_URL}/search?q={search_term_string}`,
+          },
+          "query-input": "required name=search_term_string",
+        },
+        publisher: {
+          "@id": `${SITE_URL}/#store`,
+        },
       },
-      "query-input": "required name=search_term_string",
-    },
-    publisher: {
-      "@type": "Organization",
-      name: "AlpialCanada",
-      logo: {
-        "@type": "ImageObject",
-        url: "https://www.alpialcanada.com/alpial-logo.png",
+      {
+        "@type": "Store",
+        "@id": `${SITE_URL}/#store`,
+        name: SITE_NAME,
+        url: `${SITE_URL}/`,
+        description:
+          "Ottawa collector catalog featuring diecast cars, Corgi & NASCAR models, vintage toys, antiques, and rare collectibles available for local pickup.",
+        telephone: BUSINESS_PHONE,
+        logo: {
+          "@type": "ImageObject",
+          url: `${SITE_URL}/alpial-logo.png`,
+        },
+        image: `${SITE_URL}${DEFAULT_OG_IMAGE.url}`,
+        priceRange: "$$",
+        currenciesAccepted: "CAD",
+        address: {
+          "@type": "PostalAddress",
+          addressLocality: BUSINESS_CITY,
+          addressRegion: BUSINESS_REGION,
+          addressCountry: BUSINESS_COUNTRY,
+        },
+        areaServed: {
+          "@type": "City",
+          name: "Ottawa",
+        },
       },
-    },
+    ],
   };
 
   return (
@@ -101,15 +130,17 @@ export default async function RootLayout({
       <body className="flex flex-col min-h-screen font-sans">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
         />
 
-        <FavoritesProvider>
-          <Toaster position="bottom-right" />
-
-          {/* Pass isAdmin status to the layout client */}
-          <MainLayoutClient isAdmin={isAdmin}>{children}</MainLayoutClient>
-        </FavoritesProvider>
+        <AdminProvider>
+          <FavoritesProvider>
+            <Toaster position="bottom-right" />
+            <MainLayoutClient productTypes={productTypes}>
+              {children}
+            </MainLayoutClient>
+          </FavoritesProvider>
+        </AdminProvider>
       </body>
     </html>
   );

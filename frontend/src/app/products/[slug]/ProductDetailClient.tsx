@@ -1,11 +1,11 @@
-// frontend/src/app/products/[documentId]/ProductDetailClient.tsx
+// frontend/src/app/products/[slug]/ProductDetailClient.tsx
 "use client";
 
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import ReactMarkdown from "react-markdown";
-import { Product, ProductImage } from "@/types";
+import type { Product, ProductImage } from "@/types";
 import ProductInquiryForm from "@/app/components/ProductInquiryForm";
 import { useFavorites } from "@/app/context/FavoritesContext";
 import RelatedProducts from "@/app/components/RelatedProducts";
@@ -13,85 +13,86 @@ import toast from "react-hot-toast";
 import SocialShareButtons from "@/app/components/SocialShareButtons";
 import RecentlyViewed from "@/app/components/RecentlyViewed";
 import AdminControls from "@/app/components/AdminControls";
+import {
+  BUSINESS_PHONE,
+  BUSINESS_PHONE_DISPLAY,
+  formatCadPrice,
+  getCategoryPath,
+} from "@/lib/seo";
+import {
+  trackGenerateLead,
+  trackViewItem,
+  trackWishlistEvent,
+} from "@/lib/analytics";
 
 import Lightbox from "yet-another-react-lightbox";
 import "yet-another-react-lightbox/styles.css";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
-import { ProductCardProps } from "@/app/components/ProductCard";
 
 const strapiUrl =
   process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
 
+interface ProductDetailClientProps {
+  product: Product;
+  relatedProducts: Product[];
+  pageUrl: string;
+}
+
 export default function ProductDetailClient({
   product,
-  isAdmin,
-  pageUrl, // Passed down from server
-}: {
-  product: Product;
-  isAdmin: boolean;
-  pageUrl: string;
-}) {
-  const { documentId } = product;
-  const [relatedProducts, setRelatedProducts] = useState<ProductCardProps[]>(
-    [],
-  );
+  relatedProducts,
+  pageUrl,
+}: ProductDetailClientProps) {
+  const {
+    documentId,
+    Name,
+    Price,
+    Description,
+    Images,
+    CustomPropertyValues,
+    Product: productType,
+  } = product;
+
   const [selectedImage, setSelectedImage] = useState<ProductImage | null>(
-    product.Images?.[0] || null,
+    Images?.[0] || null,
   );
   const [announcement, setAnnouncement] = useState("");
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"description" | "specs">(
+    "description",
+  );
 
   const thumbnailRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const inquiryFormRef = useRef<HTMLDivElement>(null);
 
   const { addFavorite, removeFavorite, isFavorite } = useFavorites();
 
-  const [activeTab, setActiveTab] = useState("description");
-
   useEffect(() => {
-    const fetchRelatedProducts = async () => {
-      if (!product.Product?.documentId) return;
+    trackViewItem({
+      documentId,
+      name: Name,
+      price: Price,
+      category: productType?.Name,
+    });
 
-      const queryParams = new URLSearchParams({
-        "filters[Product][documentId][$eq]": product.Product.documentId,
-        "filters[documentId][$ne]": product.documentId,
-        "pagination[limit]": "4",
-        populate: "Images",
-      });
-
-      try {
-        const res = await fetch(
-          `${strapiUrl}/api/products?${queryParams.toString()}`,
-        );
-        if (res.ok) {
-          const responseData = await res.json();
-          setRelatedProducts(responseData.data || []);
-        }
-      } catch (error) {
-        console.error("Failed to fetch related products", error);
-      }
-    };
-    fetchRelatedProducts();
-  }, [product.Product, product.documentId]);
-
-  useEffect(() => {
-    if (product && product.id) {
-      fetch(`${strapiUrl}/api/products/${product.id}/increment-view`, {
-        method: "POST",
+    if (documentId) {
+      fetch(
+        `${strapiUrl}/api/products/${encodeURIComponent(documentId)}/increment-view`,
+        {
+          method: "POST",
+        },
+      ).catch(() => {
+        // Non-blocking view metric
       });
     }
-  }, [product]);
+  }, [documentId, Name, Price, productType?.Name]);
 
   const handleToggleFavorite = () => {
-    const imageUrl = product.Images?.[0]?.url;
-    const favoriteImageUrl = imageUrl
-      ? imageUrl.startsWith("http")
-        ? new URL(imageUrl).pathname
-        : imageUrl
-      : undefined;
+    const favoriteImageUrl = Images?.[0]?.url;
 
     if (isFavorite(documentId)) {
       removeFavorite(documentId);
+      trackWishlistEvent("remove", { documentId, name: Name, price: Price });
       toast("Removed from Favorites!", {
         icon: "✅",
         style: {
@@ -103,10 +104,11 @@ export default function ProductDetailClient({
     } else {
       addFavorite({
         documentId,
-        Name: product.Name,
-        Price: product.Price,
+        Name,
+        Price,
         imageUrl: favoriteImageUrl,
       });
+      trackWishlistEvent("add", { documentId, name: Name, price: Price });
       toast("Added to Favorites!", {
         icon: "❤️",
         style: {
@@ -119,17 +121,13 @@ export default function ProductDetailClient({
   };
 
   const scrollToInquiry = () => {
-    if (inquiryFormRef.current) {
-      inquiryFormRef.current.scrollIntoView({ behavior: "smooth" });
-    }
+    inquiryFormRef.current?.scrollIntoView({ behavior: "smooth" });
   };
 
   const handleImageSelect = (image: ProductImage, index: number) => {
     setSelectedImage(image);
     setAnnouncement(
-      `Now viewing Image ${index + 1} of ${product?.Images?.length}: ${
-        image.name
-      }`,
+      `Now viewing Image ${index + 1} of ${Images?.length || 0}: ${image.name}`,
     );
   };
 
@@ -137,30 +135,20 @@ export default function ProductDetailClient({
     e: React.KeyboardEvent<HTMLDivElement>,
     currentIndex: number,
   ) => {
-    if (!product?.Images) return;
+    if (!Images || Images.length === 0) return;
     let nextIndex = currentIndex;
     if (e.key === "ArrowRight") {
-      nextIndex = (currentIndex + 1) % product.Images.length;
+      nextIndex = (currentIndex + 1) % Images.length;
     } else if (e.key === "ArrowLeft") {
-      nextIndex =
-        (currentIndex - 1 + product.Images.length) % product.Images.length;
+      nextIndex = (currentIndex - 1 + Images.length) % Images.length;
     } else {
       return;
     }
     e.preventDefault();
-    const nextImage = product.Images[nextIndex];
+    const nextImage = Images[nextIndex];
     handleImageSelect(nextImage, nextIndex);
     thumbnailRefs.current[nextIndex]?.focus();
   };
-
-  const {
-    Name,
-    Price,
-    Description,
-    Images,
-    CustomPropertyValues,
-    Product: productType,
-  } = product;
 
   const handleNextImage = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -169,8 +157,7 @@ export default function ProductDetailClient({
       (img) => img.id === selectedImage?.id,
     );
     const nextIndex = (currentIndex + 1) % Images.length;
-    const nextImage = Images[nextIndex];
-    handleImageSelect(nextImage, nextIndex);
+    handleImageSelect(Images[nextIndex], nextIndex);
   };
 
   const handlePrevImage = (e?: React.MouseEvent) => {
@@ -180,14 +167,9 @@ export default function ProductDetailClient({
       (img) => img.id === selectedImage?.id,
     );
     const prevIndex = (currentIndex - 1 + Images.length) % Images.length;
-    const prevImage = Images[prevIndex];
-    handleImageSelect(prevImage, prevIndex);
+    handleImageSelect(Images[prevIndex], prevIndex);
   };
 
-  const priceFormatter = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "CAD",
-  });
   const selectedImageIndex = Images?.findIndex(
     (img) => img.id === selectedImage?.id,
   );
@@ -214,62 +196,6 @@ export default function ProductDetailClient({
         prop.value !== undefined && prop.value !== null && prop.value !== "",
     );
 
-  const nextYear = new Date();
-  nextYear.setFullYear(nextYear.getFullYear() + 1);
-  const priceValidUntil = nextYear.toISOString().split("T")[0];
-
-  const similarProductsSchema = relatedProducts.map((rp) => ({
-    "@type": "Product",
-    name: rp.Name,
-    url: `https://www.alpialcanada.com/products/${rp.documentId}`,
-    offers: {
-      "@type": "Offer",
-      price: rp.Price,
-      priceCurrency: "CAD",
-    },
-  }));
-
-  const productJsonLd = {
-    "@context": "https://schema.org/",
-    "@type": "Product",
-    name: product.Name,
-    image: fullSelectedImageUrl || "",
-    description: product.Description,
-    sku: product.SKU,
-    brand: { "@type": "Brand", name: "AlpialCanada" },
-    offers: {
-      "@type": "Offer",
-      url: pageUrl, // Uses the server-calculated URL
-      priceCurrency: "CAD",
-      price: product.Price,
-      availability: "https://schema.org/InStock",
-      itemCondition: "https://schema.org/UsedCondition",
-      priceValidUntil: priceValidUntil,
-      hasMerchantReturnPolicy: {
-        "@type": "MerchantReturnPolicy",
-        applicableCountry: "CA",
-        returnPolicyCategory:
-          "https://schema.org/MerchantReturnFiniteReturnWindow",
-        merchantReturnDays: 30,
-        returnMethod: "https://schema.org/ReturnByMail",
-      },
-      shippingDetails: {
-        "@type": "OfferShippingDetails",
-        shippingRate: {
-          "@type": "MonetaryAmount",
-          value: 0,
-          currency: "CAD",
-        },
-        shippingDestination: {
-          "@type": "DefinedRegion",
-          addressCountry: "CA",
-        },
-      },
-    },
-    isSimilarTo:
-      similarProductsSchema.length > 0 ? similarProductsSchema : undefined,
-  };
-
   const getAltText = (img: ProductImage, index: number) => {
     if (img.alternativeText) return img.alternativeText;
     return `${Name} - View ${index + 1} of ${Images?.length || 0}`;
@@ -280,13 +206,13 @@ export default function ProductDetailClient({
     alt: img.alternativeText || Name,
   }));
 
+  const formattedPrice = formatCadPrice(Price);
+  const smsBody = encodeURIComponent(
+    `Hi AlpialCanada, I'm interested in "${Name}" (${formattedPrice}) for pickup in Ottawa: ${pageUrl}`,
+  );
+
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
-      />
-
       <Lightbox
         open={lightboxOpen}
         close={() => setLightboxOpen(false)}
@@ -300,7 +226,7 @@ export default function ProductDetailClient({
         }}
       />
 
-      <AdminControls documentId={documentId} isAdmin={isAdmin} />
+      <AdminControls documentId={documentId} />
 
       <main className="container mx-auto px-4 py-12 sm:px-6 lg:px-8 mb-16 md:mb-0">
         <div aria-live="polite" className="sr-only">
@@ -310,7 +236,7 @@ export default function ProductDetailClient({
         <nav aria-label="Breadcrumb" className="mb-8">
           <ol
             role="list"
-            className="flex items-center space-x-2 text-sm text-gray-500"
+            className="flex flex-wrap items-center space-x-2 text-sm text-gray-500"
           >
             <li>
               <Link href="/" className="hover:text-amber-700 transition-colors">
@@ -325,16 +251,31 @@ export default function ProductDetailClient({
                 href="/search"
                 className="hover:text-amber-700 transition-colors"
               >
-                Search
+                Collection
               </Link>
             </li>
+            {productType?.Name && (
+              <>
+                <li>
+                  <span className="text-gray-300">/</span>
+                </li>
+                <li>
+                  <Link
+                    href={getCategoryPath(productType.Name)}
+                    className="hover:text-amber-700 transition-colors"
+                  >
+                    {productType.Name}
+                  </Link>
+                </li>
+              </>
+            )}
             <li>
               <span className="text-gray-300">/</span>
             </li>
             <li>
               <span
                 aria-current="page"
-                className="font-medium text-gray-900 dark:text-gray-100 truncate max-w-[200px] inline-block align-bottom capitalize"
+                className="font-medium text-gray-900 dark:text-gray-100 truncate max-w-[220px] inline-block align-bottom capitalize"
               >
                 {Name}
               </span>
@@ -348,7 +289,7 @@ export default function ProductDetailClient({
               role="tabpanel"
               id="gallery-tabpanel"
               aria-labelledby={`gallery-tab-${selectedImage?.id}`}
-              className="aspect-square relative mb-4 overflow-hidden rounded-sm border bg-stone-50 dark:bg-gray-800 dark:border-gray-700 cursor-zoom-in shadow-sm"
+              className="group aspect-square relative mb-4 overflow-hidden rounded-sm border bg-stone-50 dark:bg-gray-800 dark:border-gray-700 cursor-zoom-in shadow-sm"
               onClick={() => setLightboxOpen(true)}
             >
               {fullSelectedImageUrl ? (
@@ -370,7 +311,6 @@ export default function ProductDetailClient({
                 </div>
               )}
 
-              {/* Added Magnifying Glass Micro-Interaction */}
               <div className="absolute top-4 right-4 bg-white/80 dark:bg-black/50 p-2 rounded-full text-stone-600 dark:text-white opacity-0 group-hover:opacity-100 transition-opacity shadow-sm pointer-events-none">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -451,6 +391,7 @@ export default function ProductDetailClient({
                 return (
                   <button
                     key={img.id}
+                    type="button"
                     role="tab"
                     id={`gallery-tab-${img.id}`}
                     aria-controls="gallery-tabpanel"
@@ -470,6 +411,7 @@ export default function ProductDetailClient({
                       src={fullThumbnailUrl}
                       alt={getAltText(img, index)}
                       fill
+                      sizes="80px"
                       className="object-cover"
                     />
                   </button>
@@ -477,27 +419,47 @@ export default function ProductDetailClient({
               })}
             </div>
           </div>
+
           <div>
+            {productType?.Name && (
+              <Link
+                href={getCategoryPath(productType.Name)}
+                className="inline-block text-xs font-semibold uppercase tracking-[0.2em] text-amber-700 hover:underline mb-2"
+              >
+                {productType.Name}
+              </Link>
+            )}
+
             <h1 className="font-serif text-4xl font-bold tracking-tight text-gray-900 dark:text-gray-100 capitalize">
               {Name}
             </h1>
+
             <p className="mt-4 text-3xl text-gray-700 dark:text-gray-300 font-light">
-              {priceFormatter.format(Price)}
+              {formattedPrice}
             </p>
+
+            <p className="mt-2 inline-flex items-center gap-2 text-xs uppercase tracking-wider text-stone-600 dark:text-stone-400">
+              <span className="h-2 w-2 rounded-full bg-green-600" />
+              Available for Local Pickup in Ottawa, ON
+            </p>
+
             <div className="mt-8 hidden md:block">
               <button
+                type="button"
                 onClick={handleToggleFavorite}
                 aria-pressed={isFavorite(documentId)}
                 className={`w-full flex items-center justify-center px-8 py-3 border border-transparent text-base font-medium rounded-sm transition-colors ${
                   isFavorite(documentId)
-                    ? "bg-gray-200 text-gray-800 hover:bg-gray-300"
+                    ? "bg-gray-200 text-gray-800 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
                     : "bg-red-900 text-white hover:bg-red-800"
                 } focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-900`}
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   className={`h-6 w-6 mr-2 ${
-                    isFavorite(documentId) ? "text-red-700" : "text-white"
+                    isFavorite(documentId)
+                      ? "text-red-700 dark:text-red-400"
+                      : "text-white"
                   }`}
                   fill={isFavorite(documentId) ? "currentColor" : "none"}
                   viewBox="0 0 24 24"
@@ -520,6 +482,7 @@ export default function ProductDetailClient({
               <div className="border-b border-gray-200 dark:border-gray-700">
                 <nav className="-mb-px flex space-x-8" aria-label="Tabs">
                   <button
+                    type="button"
                     onClick={() => setActiveTab("description")}
                     className={`${
                       activeTab === "description"
@@ -529,8 +492,9 @@ export default function ProductDetailClient({
                   >
                     Description
                   </button>
-                  {propertiesToRender && propertiesToRender.length > 0 && (
+                  {propertiesToRender.length > 0 && (
                     <button
+                      type="button"
                       onClick={() => setActiveTab("specs")}
                       className={`${
                         activeTab === "specs"
@@ -574,15 +538,87 @@ export default function ProductDetailClient({
 
             <div
               ref={inquiryFormRef}
-              className="mt-12 border border-stone-200 dark:border-gray-700 shadow-sm pt-10 p-8 bg-stone-50 dark:bg-gray-800 rounded-sm"
+              className="mt-12 border border-stone-200 dark:border-gray-700 shadow-sm pt-8 p-6 sm:p-8 bg-stone-50 dark:bg-gray-800 rounded-sm"
             >
-              <h3 className="text-xl font-serif font-semibold mb-6 text-gray-900 dark:text-gray-200">
-                Request Information
+              <h3 className="text-xl font-serif font-semibold mb-2 text-gray-900 dark:text-gray-200">
+                Request Information or Arrange Pickup
               </h3>
+              <p className="text-sm text-stone-500 dark:text-stone-400 mb-6">
+                Local pickup in Ottawa, ON. Reach out by phone, text, or email
+                below.
+              </p>
+
+              {/* Quick Call / Text CTAs for local Ottawa collectors */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6 pb-6 border-b border-stone-200 dark:border-gray-700">
+                <a
+                  href={`tel:${BUSINESS_PHONE}`}
+                  onClick={() =>
+                    trackGenerateLead({
+                      documentId,
+                      name: Name,
+                      price: Price,
+                      method: "phone",
+                    })
+                  }
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm border border-stone-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm font-medium text-gray-800 dark:text-gray-200 hover:border-amber-700 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="h-4 w-4 text-amber-700 dark:text-amber-500"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"
+                    />
+                  </svg>
+                  Call {BUSINESS_PHONE_DISPLAY}
+                </a>
+
+                <a
+                  href={`sms:${BUSINESS_PHONE}?body=${smsBody}`}
+                  onClick={() =>
+                    trackGenerateLead({
+                      documentId,
+                      name: Name,
+                      price: Price,
+                      method: "sms",
+                    })
+                  }
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-sm border border-stone-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-sm font-medium text-gray-800 dark:text-gray-200 hover:border-amber-700 hover:text-amber-700 dark:hover:text-amber-400 transition-colors"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="h-4 w-4 text-amber-700 dark:text-amber-500"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"
+                    />
+                  </svg>
+                  Text About This Item
+                </a>
+              </div>
+
               <ProductInquiryForm
                 productId={documentId}
                 productName={Name}
-                onSuccess={() =>
+                onSuccess={() => {
+                  trackGenerateLead({
+                    documentId,
+                    name: Name,
+                    price: Price,
+                    method: "inquiry_form",
+                  });
                   toast("Your inquiry has been sent!", {
                     icon: "✅",
                     style: {
@@ -590,8 +626,8 @@ export default function ProductDetailClient({
                       background: "#166534",
                       color: "#ffffff",
                     },
-                  })
-                }
+                  });
+                }}
               />
             </div>
 
@@ -600,26 +636,39 @@ export default function ProductDetailClient({
             </div>
 
             <Link
-              href="/search"
+              href={
+                productType?.Name
+                  ? getCategoryPath(productType.Name)
+                  : "/search"
+              }
               className="mt-12 inline-block text-amber-700 hover:text-amber-900 dark:hover:text-amber-500 hover:underline focus:outline-none rounded-sm font-medium"
             >
-              ← Back to Collection
+              ← Back to{" "}
+              {productType?.Name
+                ? `${productType.Name} Collection`
+                : "Collection"}
             </Link>
           </div>
         </div>
+
         <RelatedProducts products={relatedProducts} />
 
         <RecentlyViewed currentProduct={product} />
       </main>
 
-      {/* --- MOBILE STICKY ACTION BAR --- */}
       <div className="fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 p-4 md:hidden z-40 flex gap-3 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
         <button
+          type="button"
           onClick={handleToggleFavorite}
+          aria-label={
+            isFavorite(documentId)
+              ? "Remove from Favorites"
+              : "Add to Favorites"
+          }
           className={`flex-1 flex items-center justify-center py-3 rounded-sm border transition-colors ${
             isFavorite(documentId)
-              ? "bg-red-50 text-red-700 border-red-200"
-              : "bg-white text-gray-700 border-gray-300"
+              ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800"
+              : "bg-white text-gray-700 border-gray-300 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-700"
           }`}
         >
           <svg
@@ -638,6 +687,7 @@ export default function ProductDetailClient({
           </svg>
         </button>
         <button
+          type="button"
           onClick={scrollToInquiry}
           className="flex-[3] bg-red-900 text-white py-3 rounded-sm font-serif text-lg tracking-wide hover:bg-red-800"
         >

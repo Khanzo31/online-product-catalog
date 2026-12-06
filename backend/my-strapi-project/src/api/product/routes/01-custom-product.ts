@@ -3,6 +3,12 @@
 export default {
   routes: [
     {
+      method: "GET",
+      path: "/products/top-viewed",
+      handler: "product.topViewed",
+      config: {},
+    },
+    {
       method: "POST",
       path: "/products/:id/increment-view",
       handler: "product.incrementView",

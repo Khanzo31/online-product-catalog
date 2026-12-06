@@ -1,5 +1,15 @@
 /* frontend/src/app/globals.css */
 @import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* Wire Next.js Google Font variables & custom theme tokens for Tailwind v4 */
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: var(--font-lora), Georgia, Cambria, "Times New Roman", Times,
+    serif;
+  --color-warm-bg: #f9f6f2;
+}
 
 /* --- THEME: Warm Stone & Mahogany --- */
 :root {
@@ -21,7 +31,6 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  /* Ensure smooth text rendering for serif fonts */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

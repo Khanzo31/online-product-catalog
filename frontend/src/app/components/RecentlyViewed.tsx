@@ -1,12 +1,12 @@
 // frontend/src/app/components/RecentlyViewed.tsx
 "use client";
 
-import { useEffect, useState } from "react";
-import { Product, ProductImage } from "@/types";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import type { Product, ProductImage } from "@/types";
 import ProductCard from "./ProductCard";
 
 interface RecentlyViewedProps {
-  currentProduct?: Product; // Made optional
+  currentProduct?: Product;
 }
 
 interface StoredProduct {
@@ -19,56 +19,110 @@ interface StoredProduct {
 }
 
 const HISTORY_KEY = "recently_viewed_products";
+const HISTORY_UPDATED_EVENT = "recently_viewed_updated";
 const MAX_ITEMS = 4;
+const EMPTY_HISTORY: StoredProduct[] = [];
+
+let cachedRaw: string | null = null;
+let cachedHistory: StoredProduct[] = EMPTY_HISTORY;
+
+function getHistorySnapshot(): StoredProduct[] {
+  try {
+    const raw = window.localStorage.getItem(HISTORY_KEY);
+    if (raw === cachedRaw) {
+      return cachedHistory;
+    }
+
+    cachedRaw = raw;
+    if (!raw) {
+      cachedHistory = EMPTY_HISTORY;
+      return cachedHistory;
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+    cachedHistory = Array.isArray(parsed)
+      ? (parsed as StoredProduct[])
+      : EMPTY_HISTORY;
+    return cachedHistory;
+  } catch (error) {
+    console.error("Failed to parse recently viewed history:", error);
+    cachedRaw = null;
+    cachedHistory = EMPTY_HISTORY;
+    return cachedHistory;
+  }
+}
+
+function getServerHistorySnapshot(): StoredProduct[] {
+  return EMPTY_HISTORY;
+}
+
+function subscribeHistory(onStoreChange: () => void): () => void {
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === HISTORY_KEY) {
+      onStoreChange();
+    }
+  };
+
+  window.addEventListener("storage", handleStorage);
+  window.addEventListener(HISTORY_UPDATED_EVENT, onStoreChange);
+
+  return () => {
+    window.removeEventListener("storage", handleStorage);
+    window.removeEventListener(HISTORY_UPDATED_EVENT, onStoreChange);
+  };
+}
 
 export default function RecentlyViewed({
   currentProduct,
 }: RecentlyViewedProps) {
-  const [history, setHistory] = useState<StoredProduct[]>([]);
+  const storedHistory = useSyncExternalStore(
+    subscribeHistory,
+    getHistorySnapshot,
+    getServerHistorySnapshot,
+  );
 
+  // Sync current product visit into localStorage (external store)
   useEffect(() => {
+    if (!currentProduct) return;
+
     try {
-      // 1. Get existing history
-      const stored = localStorage.getItem(HISTORY_KEY);
-      let items: StoredProduct[] = stored ? JSON.parse(stored) : [];
-
-      if (currentProduct) {
-        // 2. Remove if current product already exists (to move it to top)
-        items = items.filter(
-          (item) => item.documentId !== currentProduct.documentId
-        );
-
-        // 3. Add current product to front
-        const newItem: StoredProduct = {
-          id: currentProduct.id,
-          documentId: currentProduct.documentId,
-          Name: currentProduct.Name,
-          Price: currentProduct.Price,
-          Images: currentProduct.Images,
-          createdAt: currentProduct.createdAt,
-        };
-        items.unshift(newItem);
-
-        // 4. Limit to max items
-        if (items.length > MAX_ITEMS + 1) {
-          items = items.slice(0, MAX_ITEMS + 1);
-        }
-
-        // 5. Save back to storage
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(items));
-
-        // 6. Set state (exclude current)
-        setHistory(
-          items.filter((item) => item.documentId !== currentProduct.documentId)
-        );
-      } else {
-        // If used on a page with no current product (e.g. Search), show all history
-        setHistory(items.slice(0, 4));
+      const existing = getHistorySnapshot();
+      if (existing[0]?.documentId === currentProduct.documentId) {
+        return;
       }
+
+      const filtered = existing.filter(
+        (item) => item.documentId !== currentProduct.documentId,
+      );
+
+      const newItem: StoredProduct = {
+        id: currentProduct.id,
+        documentId: currentProduct.documentId,
+        Name: currentProduct.Name,
+        Price: currentProduct.Price,
+        Images: currentProduct.Images,
+        createdAt: currentProduct.createdAt,
+      };
+
+      const nextItems = [newItem, ...filtered].slice(0, MAX_ITEMS + 1);
+      const raw = JSON.stringify(nextItems);
+      cachedRaw = raw;
+      cachedHistory = nextItems;
+      window.localStorage.setItem(HISTORY_KEY, raw);
+      window.dispatchEvent(new Event(HISTORY_UPDATED_EVENT));
     } catch (error) {
-      console.error("Failed to update recently viewed history", error);
+      console.error("Failed to update recently viewed history:", error);
     }
   }, [currentProduct]);
+
+  const history = useMemo(() => {
+    const items = currentProduct
+      ? storedHistory.filter(
+          (item) => item.documentId !== currentProduct.documentId,
+        )
+      : storedHistory;
+    return items.slice(0, MAX_ITEMS);
+  }, [storedHistory, currentProduct]);
 
   if (history.length === 0) return null;
 

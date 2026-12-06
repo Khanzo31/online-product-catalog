@@ -3,10 +3,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import { useFavorites } from "@/app/context/FavoritesContext";
 import toast from "react-hot-toast";
-import { ProductImage } from "@/types";
+import type { ProductImage } from "@/types";
+import { formatCadPrice, getProductPath } from "@/lib/seo";
+import { trackWishlistEvent } from "@/lib/analytics";
 
 export interface ProductCardProps {
   id: number;
@@ -34,11 +36,6 @@ export default function ProductCard({
   const primaryImageUrl = Images?.[0]?.url ? getFullUrl(Images[0].url) : null;
   const secondaryImageUrl = Images?.[1]?.url ? getFullUrl(Images[1].url) : null;
 
-  const priceFormatter = new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "CAD",
-  });
-
   const isFavorited = isFavorite(documentId);
 
   const isNewArrival = createdAt
@@ -60,6 +57,7 @@ export default function ProductCard({
 
     if (isFavorited) {
       removeFavorite(documentId);
+      trackWishlistEvent("remove", { documentId, name: Name, price: Price });
       toast("Removed from Favorites!", {
         icon: "✅",
         style: {
@@ -70,11 +68,12 @@ export default function ProductCard({
       });
     } else {
       addFavorite(favoriteItem);
+      trackWishlistEvent("add", { documentId, name: Name, price: Price });
       toast("Added to Favorites!", {
         icon: "❤️",
         style: {
           borderRadius: "10px",
-          background: "#991b1b", // Red-800 for toast
+          background: "#991b1b",
           color: "#ffffff",
         },
       });
@@ -83,7 +82,7 @@ export default function ProductCard({
 
   return (
     <Link
-      href={`/products/${documentId}`}
+      href={getProductPath({ Name, documentId })}
       className="group block overflow-hidden rounded-sm border border-stone-200 bg-white dark:bg-gray-800 dark:border-gray-700 shadow-sm transition-all duration-500 hover:shadow-xl hover:-translate-y-1"
     >
       <div className="relative h-64 w-full bg-stone-100 dark:bg-gray-900 overflow-hidden">
@@ -126,12 +125,12 @@ export default function ProductCard({
         )}
 
         <button
+          type="button"
           onClick={handleFavoriteClick}
           aria-label={
             isFavorited ? "Remove from favorites" : "Add to favorites"
           }
           aria-pressed={isFavorited}
-          // --- POLISH: Changed active color to red-700 ---
           className="absolute top-3 right-3 z-30 p-2 rounded-full text-stone-600 bg-white/80 backdrop-blur-sm shadow-sm transition-all hover:bg-white hover:text-red-700 hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
         >
           <svg
@@ -153,12 +152,11 @@ export default function ProductCard({
       </div>
 
       <div className="p-5 text-center">
-        {/* --- POLISH: Added 'capitalize' --- */}
         <h3 className="text-lg font-serif font-medium text-gray-900 dark:text-gray-100 line-clamp-1 group-hover:text-amber-700 transition-colors capitalize">
           {Name || "Untitled Product"}
         </h3>
         <p className="mt-2 text-sm font-normal tracking-wide text-gray-600 dark:text-gray-400">
-          {priceFormatter.format(Price || 0)}
+          {formatCadPrice(Price)}
         </p>
       </div>
     </Link>

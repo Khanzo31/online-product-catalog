@@ -14,15 +14,13 @@ export default [
             "'self'",
             "data:",
             "blob:",
-            "dl.airtable.com",
-            "res.cloudinary.com", // Keep for production
+            "res.cloudinary.com",
           ],
           "media-src": [
             "'self'",
             "data:",
             "blob:",
-            "dl.airtable.com",
-            "res.cloudinary.com", // Keep for production
+            "res.cloudinary.com",
           ],
           upgradeInsecureRequests: null,
         },
@@ -33,17 +31,14 @@ export default [
     name: "strapi::cors",
     config: {
       headers: "*",
-      // This origin array has been updated for your new custom domain.
       origin: [
-        "http://localhost:3000", // Local Next.js frontend
-        "http://localhost:1337", // Local Strapi Admin
-        "https://my-strapi-backend-l5qf.onrender.com", // Production Backend
-        "https://online-product-catalog.vercel.app", // Old Production Frontend
-        // --- START OF FIX: Add your new production domain ---
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:1337",
+        "https://my-strapi-backend-l5qf.onrender.com",
         "https://www.alpialcanada.com",
         "https://alpialcanada.com",
-        // --- END OF FIX ---
-        /^https:\/\/online-product-catalog-.*\.vercel\.app$/, // Vercel Preview/Branch Deploys
+        /^https:\/\/online-product-catalog-.*\.vercel\.app$/,
       ],
     },
   },

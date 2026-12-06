@@ -7,18 +7,20 @@ import Footer from "@/app/components/Footer";
 import AdminToolbar from "@/app/components/AdminToolbar";
 import SuspenseWrapper from "@/app/components/SuspenseWrapper";
 import CookieConsentBanner from "@/app/components/CookieConsentBanner";
+import { useAdmin } from "@/app/context/AdminContext";
+import type { ProductType } from "@/types";
 
 export default function MainLayoutClient({
   children,
-  isAdmin,
+  productTypes,
 }: {
   children: React.ReactNode;
-  isAdmin: boolean;
+  productTypes: ProductType[];
 }) {
   const pathname = usePathname();
+  const { isAdmin } = useAdmin();
   const isDashboard = pathname?.startsWith("/dashboard");
 
-  // Determine if we need to offset the header
   const showToolbar = isAdmin && !isDashboard;
 
   return (
@@ -27,14 +29,15 @@ export default function MainLayoutClient({
 
       <SuspenseWrapper />
 
-      {/* FIX: Pass topOffset prop */}
-      {!isDashboard && <Header topOffset={showToolbar} />}
+      {!isDashboard && (
+        <Header topOffset={showToolbar} productTypes={productTypes} />
+      )}
 
       <main className={`flex-grow ${isDashboard ? "" : "pt-24 md:pt-28"}`}>
         {children}
       </main>
 
-      {!isDashboard && <Footer />}
+      {!isDashboard && <Footer productTypes={productTypes} />}
 
       <CookieConsentBanner />
     </>

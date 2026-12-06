@@ -1,14 +1,15 @@
+// frontend/src/app/context/FavoritesContext.tsx
 "use client";
 
-import React, {
+import {
   createContext,
+  useCallback,
   useContext,
-  useState,
-  useEffect,
-  ReactNode,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
 } from "react";
 
-// Define the shape of a favorite product item. We only need basic info.
 export interface FavoriteItem {
   documentId: string;
   Name: string;
@@ -16,7 +17,6 @@ export interface FavoriteItem {
   imageUrl?: string;
 }
 
-// Define the shape of the context value
 interface FavoritesContextType {
   favorites: FavoriteItem[];
   addFavorite: (product: FavoriteItem) => void;
@@ -25,78 +25,126 @@ interface FavoritesContextType {
   favoritesCount: number;
 }
 
-// Create the context with a default undefined value
 const FavoritesContext = createContext<FavoritesContextType | undefined>(
-  undefined
+  undefined,
 );
 
-// Define props for the provider component
-interface FavoritesProviderProps {
-  children: ReactNode;
+const LOCAL_STORAGE_KEY = "product_favorites";
+const FAVORITES_UPDATED_EVENT = "product_favorites_updated";
+const EMPTY_FAVORITES: FavoriteItem[] = [];
+
+let cachedRaw: string | null = null;
+let cachedFavorites: FavoriteItem[] = EMPTY_FAVORITES;
+
+function getFavoritesSnapshot(): FavoriteItem[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (raw === cachedRaw) {
+      return cachedFavorites;
+    }
+
+    cachedRaw = raw;
+    if (!raw) {
+      cachedFavorites = EMPTY_FAVORITES;
+      return cachedFavorites;
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+    cachedFavorites = Array.isArray(parsed)
+      ? (parsed as FavoriteItem[])
+      : EMPTY_FAVORITES;
+    return cachedFavorites;
+  } catch (error) {
+    console.error("Failed to parse favorites from local storage:", error);
+    cachedRaw = null;
+    cachedFavorites = EMPTY_FAVORITES;
+    return cachedFavorites;
+  }
 }
 
-const LOCAL_STORAGE_KEY = "product_favorites";
+function getServerFavoritesSnapshot(): FavoriteItem[] {
+  return EMPTY_FAVORITES;
+}
 
-export const FavoritesProvider = ({ children }: FavoritesProviderProps) => {
-  const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
+function subscribeFavorites(onStoreChange: () => void): () => void {
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === LOCAL_STORAGE_KEY) {
+      onStoreChange();
+    }
+  };
 
-  // Load favorites from local storage on initial client-side render
-  useEffect(() => {
-    try {
-      const storedItems = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (storedItems) {
-        setFavorites(JSON.parse(storedItems));
-      }
-    } catch (error) {
-      console.error("Failed to parse favorites from local storage", error);
-      setFavorites([]);
+  window.addEventListener("storage", handleStorage);
+  window.addEventListener(FAVORITES_UPDATED_EVENT, onStoreChange);
+
+  return () => {
+    window.removeEventListener("storage", handleStorage);
+    window.removeEventListener(FAVORITES_UPDATED_EVENT, onStoreChange);
+  };
+}
+
+function writeFavorites(nextFavorites: FavoriteItem[]): void {
+  try {
+    const raw = JSON.stringify(nextFavorites);
+    cachedRaw = raw;
+    cachedFavorites = nextFavorites;
+    window.localStorage.setItem(LOCAL_STORAGE_KEY, raw);
+    window.dispatchEvent(new Event(FAVORITES_UPDATED_EVENT));
+  } catch (error) {
+    console.error("Failed to save favorites to local storage:", error);
+  }
+}
+
+export function FavoritesProvider({ children }: { children: ReactNode }) {
+  const favorites = useSyncExternalStore(
+    subscribeFavorites,
+    getFavoritesSnapshot,
+    getServerFavoritesSnapshot,
+  );
+
+  const addFavorite = useCallback((product: FavoriteItem) => {
+    const current = getFavoritesSnapshot();
+    if (current.some((item) => item.documentId === product.documentId)) {
+      return;
+    }
+    writeFavorites([...current, product]);
+  }, []);
+
+  const removeFavorite = useCallback((documentId: string) => {
+    const current = getFavoritesSnapshot();
+    const next = current.filter((item) => item.documentId !== documentId);
+    if (next.length !== current.length) {
+      writeFavorites(next);
     }
   }, []);
 
-  // Save favorites to local storage whenever they change
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(favorites));
-  }, [favorites]);
+  const isFavorite = useCallback(
+    (documentId: string) =>
+      favorites.some((item) => item.documentId === documentId),
+    [favorites],
+  );
 
-  const addFavorite = (product: FavoriteItem) => {
-    // Prevent adding duplicates
-    if (!favorites.some((item) => item.documentId === product.documentId)) {
-      setFavorites((prevFavorites) => [...prevFavorites, product]);
-    }
-  };
-
-  const removeFavorite = (documentId: string) => {
-    setFavorites((prevFavorites) =>
-      prevFavorites.filter((item) => item.documentId !== documentId)
-    );
-  };
-
-  const isFavorite = (documentId: string) => {
-    return favorites.some((item) => item.documentId === documentId);
-  };
-
-  const favoritesCount = favorites.length;
+  const value = useMemo<FavoritesContextType>(
+    () => ({
+      favorites,
+      addFavorite,
+      removeFavorite,
+      isFavorite,
+      favoritesCount: favorites.length,
+    }),
+    [favorites, addFavorite, removeFavorite, isFavorite],
+  );
 
   return (
-    <FavoritesContext.Provider
-      value={{
-        favorites,
-        addFavorite,
-        removeFavorite,
-        isFavorite,
-        favoritesCount,
-      }}
-    >
+    <FavoritesContext.Provider value={value}>
       {children}
     </FavoritesContext.Provider>
   );
-};
+}
 
-// Custom hook for easy consumption of the context
-export const useFavorites = () => {
+export function useFavorites(): FavoritesContextType {
   const context = useContext(FavoritesContext);
   if (context === undefined) {
     throw new Error("useFavorites must be used within a FavoritesProvider");
   }
   return context;
-};
+}

@@ -1,58 +1,103 @@
 // frontend/src/app/sitemap.ts
+import type { MetadataRoute } from "next";
+import { SITE_URL, getCategoryPath, getProductPath } from "@/lib/seo";
+import { fetchAllFromStrapi, getProductTypes } from "@/lib/strapi";
 
-import { MetadataRoute } from "next";
+export const revalidate = 3600;
 
-interface PageSitemapData {
+interface ProductSitemapItem {
+  documentId: string;
+  Name: string;
+  updatedAt: string;
+}
+
+interface PageSitemapItem {
   Slug: string;
   updatedAt: string;
 }
 
-const strapiUrl =
-  process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
-const siteUrl = "https://www.alpialcanada.com";
-
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  let pages: PageSitemapData[] = [];
+  const [rawProducts, rawPages, productTypes] = await Promise.all([
+    fetchAllFromStrapi<ProductSitemapItem>(
+      "products",
+      ["documentId", "Name", "updatedAt"],
+      3600,
+    ),
+    fetchAllFromStrapi<PageSitemapItem>("pages", ["Slug", "updatedAt"], 3600),
+    getProductTypes(),
+  ]);
 
-  try {
-    const pageResponse = await fetch(
-      `${strapiUrl}/api/pages?fields[0]=Slug&fields[1]=updatedAt`,
-      {
-        next: { revalidate: 3600 },
-      }
-    );
+  const seenProductIds = new Set<string>();
+  const productEntries: MetadataRoute.Sitemap = [];
 
-    if (pageResponse.ok) {
-      const pageData = await pageResponse.json();
-      pages = pageData.data || [];
-    } else {
-      console.error("Failed to fetch pages for sitemap.");
+  for (const product of rawProducts) {
+    if (!product.documentId || seenProductIds.has(product.documentId)) {
+      continue;
     }
-  } catch (error) {
-    console.error("Failed to fetch sitemap data:", error);
+    seenProductIds.add(product.documentId);
+    productEntries.push({
+      url: `${SITE_URL}${getProductPath(product)}`,
+      lastModified: product.updatedAt
+        ? new Date(product.updatedAt)
+        : new Date(),
+      changeFrequency: "monthly",
+      priority: 0.8,
+    });
   }
 
-  // Map dynamic page data from Strapi to sitemap entries.
-  const pageEntries: MetadataRoute.Sitemap = pages.map(
-    ({ Slug, updatedAt }) => ({
-      url: `${siteUrl}/${Slug}`,
-      lastModified: new Date(updatedAt),
+  const latestUpdate = productEntries[0]?.lastModified ?? new Date();
+
+  const seenCategories = new Set<string>();
+  const categoryEntries: MetadataRoute.Sitemap = [];
+
+  for (const type of productTypes) {
+    if (!type.Name) continue;
+    const categoryPath = getCategoryPath(type.Name);
+    if (seenCategories.has(categoryPath)) continue;
+    seenCategories.add(categoryPath);
+    categoryEntries.push({
+      url: `${SITE_URL}${categoryPath}`,
+      lastModified: latestUpdate,
+      changeFrequency: "weekly",
+      priority: 0.9,
+    });
+  }
+
+  const seenPageSlugs = new Set<string>();
+  const pageEntries: MetadataRoute.Sitemap = [];
+
+  for (const page of rawPages) {
+    if (!page.Slug || seenPageSlugs.has(page.Slug)) {
+      continue;
+    }
+    seenPageSlugs.add(page.Slug);
+    pageEntries.push({
+      url: `${SITE_URL}/${page.Slug}`,
+      lastModified: page.updatedAt ? new Date(page.updatedAt) : new Date(),
       changeFrequency: "yearly",
       priority: 0.6,
-    })
-  );
+    });
+  }
 
-  // Define static pages that are not in the CMS
   const staticRoutes: MetadataRoute.Sitemap = [
-    "/",
-    "/search",
-    "/favorites",
-  ].map((route) => ({
-    url: `${siteUrl}${route}`,
-    lastModified: new Date(),
-    changeFrequency: "weekly",
-    priority: route === "/" ? 1.0 : 0.5,
-  }));
+    {
+      url: SITE_URL,
+      lastModified: latestUpdate,
+      changeFrequency: "weekly",
+      priority: 1.0,
+    },
+    {
+      url: `${SITE_URL}/search`,
+      lastModified: latestUpdate,
+      changeFrequency: "daily",
+      priority: 0.9,
+    },
+  ];
 
-  return [...staticRoutes, ...pageEntries];
+  return [
+    ...staticRoutes,
+    ...categoryEntries,
+    ...pageEntries,
+    ...productEntries,
+  ];
 }

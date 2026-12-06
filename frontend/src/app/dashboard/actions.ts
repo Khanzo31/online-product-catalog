@@ -1,30 +1,80 @@
 // frontend/src/app/dashboard/actions.ts
 "use server";
 
-import { cookies } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import {
+  setAdminSessionCookie,
+  verifyAdminPassword,
+} from "@/lib/adminAuth";
 
-const PASSWORD_COOKIE = "dashboard_password";
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_TRACKED_IPS = 2000;
+
+interface AttemptRecord {
+  count: number;
+  windowStart: number;
+}
+
+const loginAttempts = new Map<string, AttemptRecord>();
+
+function getClientIp(headerList: Headers): string {
+  const forwarded = headerList.get("x-forwarded-for");
+  if (forwarded) {
+    return forwarded.split(",")[0].trim();
+  }
+  return headerList.get("x-real-ip")?.trim() || "local";
+}
+
+function isLockedOut(ip: string): boolean {
+  const record = loginAttempts.get(ip);
+  if (!record) return false;
+
+  if (Date.now() - record.windowStart >= LOCKOUT_WINDOW_MS) {
+    loginAttempts.delete(ip);
+    return false;
+  }
+
+  return record.count >= MAX_FAILED_ATTEMPTS;
+}
+
+function recordFailedAttempt(ip: string): void {
+  const now = Date.now();
+  const existing = loginAttempts.get(ip);
+
+  if (!existing || now - existing.windowStart >= LOCKOUT_WINDOW_MS) {
+    if (loginAttempts.size >= MAX_TRACKED_IPS) {
+      const oldestKey = loginAttempts.keys().next().value;
+      if (oldestKey) loginAttempts.delete(oldestKey);
+    }
+    loginAttempts.set(ip, { count: 1, windowStart: now });
+    return;
+  }
+
+  existing.count += 1;
+}
 
 export async function authenticate(
-  prevState: string | undefined,
-  formData: FormData
-) {
-  const password = formData.get("password");
+  _prevState: string | undefined,
+  formData: FormData,
+): Promise<string | undefined> {
+  const headerList = await headers();
+  const ip = getClientIp(headerList);
 
-  if (password === process.env.DASHBOARD_PASSWORD) {
-    // --- THE CORRECT FIX ---
-    // The cookies() function returns a Promise. We MUST await it before
-    // calling the .set() method on the resolved cookie store.
-    (await cookies()).set(PASSWORD_COOKIE, password as string, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      maxAge: 60 * 60 * 24, // 24 hours
-      path: "/",
-    });
+  if (isLockedOut(ip)) {
+    return "Too many failed login attempts. Please wait 15 minutes and try again.";
+  }
 
-    redirect("/dashboard");
-  } else {
+  const rawPassword = formData.get("password");
+  const password = typeof rawPassword === "string" ? rawPassword : "";
+
+  if (!verifyAdminPassword(password)) {
+    recordFailedAttempt(ip);
     return "Incorrect password. Please try again.";
   }
+
+  loginAttempts.delete(ip);
+  await setAdminSessionCookie();
+  redirect("/dashboard");
 }

@@ -1,24 +1,29 @@
 // frontend/src/app/dashboard/layout.tsx
+import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
-import LoginForm from "./LoginForm";
 import Image from "next/image";
+import LoginForm from "./LoginForm";
+import { isAdminAuthenticated } from "@/lib/adminAuth";
+
+export const metadata: Metadata = {
+  title: "Admin Dashboard",
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
-  const password = cookieStore.get("dashboard_password")?.value;
-
-  if (password !== process.env.DASHBOARD_PASSWORD) {
+  if (!(await isAdminAuthenticated())) {
     return <LoginForm />;
   }
 
   return (
     <div className="bg-stone-50 dark:bg-gray-950 min-h-screen font-sans">
-      {/* --- POLISH: Premium Dark Header --- */}
       <header className="bg-gray-900 border-b border-gray-800 shadow-md">
         <div className="container mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-20">
@@ -27,8 +32,9 @@ export default async function DashboardLayout({
                 <div className="relative h-10 w-10">
                   <Image
                     src="/alpial-logo.png"
-                    alt="Logo"
+                    alt="AlpialCanada Logo"
                     fill
+                    sizes="40px"
                     className="object-contain"
                   />
                 </div>

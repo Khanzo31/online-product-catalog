@@ -1,7 +1,7 @@
 // frontend/src/app/components/ProductInquiryForm.tsx
 "use client";
 
-import { useState, FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 interface ProductInquiryFormProps {
   productId: string;
@@ -17,8 +17,6 @@ export default function ProductInquiryForm({
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [message, setMessage] = useState("");
-
-  // HONEYPOT STATE
   const [honeypot, setHoneypot] = useState("");
 
   const [status, setStatus] = useState<
@@ -31,42 +29,39 @@ export default function ProductInquiryForm({
     setStatus("submitting");
     setFeedbackMessage("");
 
-    // HONEYPOT CHECK: If a bot fills out this hidden field, secretly reject it.
+    // Client-side honeypot fast-path (also enforced server-side in /api/inquiries)
     if (honeypot) {
-      console.warn("Bot activity detected. Form submission blocked.");
-      // We fake a success state so the bot thinks it worked and leaves us alone.
       setTimeout(() => {
         setStatus("success");
         setFeedbackMessage("Thank you! Your inquiry has been received.");
         if (onSuccess) onSuccess();
-      }, 500);
+      }, 400);
       return;
     }
 
-    const strapiUrl =
-      process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
-    const apiUrl = `${strapiUrl}/api/inquiries`;
-
     try {
-      const res = await fetch(apiUrl, {
+      const res = await fetch("/api/inquiries", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          data: {
-            CustomerName: customerName,
-            CustomerEmail: customerEmail,
-            Message: message,
-            Product: productId,
-          },
+          customerName,
+          customerEmail,
+          message,
+          productId,
+          website: honeypot,
         }),
       });
 
       if (!res.ok) {
-        const errorData = await res.json();
-        console.error("Inquiry submission failed:", errorData);
-        throw new Error("Failed to submit inquiry. Please try again later.");
+        const errorData: { error?: string } | null = await res
+          .json()
+          .catch(() => null);
+        throw new Error(
+          errorData?.error ||
+            "Failed to submit inquiry. Please try again later.",
+        );
       }
 
       setStatus("success");
@@ -88,18 +83,19 @@ export default function ProductInquiryForm({
 
   if (status === "success") {
     return (
-      <div className="bg-green-50 border border-green-200 rounded-sm p-6 text-center animate-fade-in-up">
-        <h4 className="text-green-800 font-serif text-lg font-semibold mb-2">
+      <div className="bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 rounded-sm p-6 text-center animate-fade-in-up">
+        <h4 className="text-green-800 dark:text-green-300 font-serif text-lg font-semibold mb-2">
           Inquiry Sent!
         </h4>
-        <p className="text-green-700 mb-4">
+        <p className="text-green-700 dark:text-green-400 mb-4">
           We have received your message regarding{" "}
           <span className="font-semibold">{productName}</span> and will get back
           to you shortly.
         </p>
         <button
+          type="button"
           onClick={() => setStatus("idle")}
-          className="text-sm font-medium text-green-800 underline hover:text-green-900 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm px-2 py-1"
+          className="text-sm font-medium text-green-800 dark:text-green-300 underline hover:text-green-900 focus:outline-none focus:ring-2 focus:ring-green-500 rounded-sm px-2 py-1"
         >
           Send another inquiry
         </button>
@@ -140,7 +136,9 @@ export default function ProductInquiryForm({
           value={customerName}
           onChange={(e) => setCustomerName(e.target.value)}
           required
-          className="block w-full px-4 py-3 border border-gray-300 rounded-sm shadow-sm bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 transition-colors"
+          minLength={2}
+          maxLength={120}
+          className="block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-sm shadow-sm bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 transition-colors"
           placeholder="John Doe"
         />
       </div>
@@ -157,7 +155,8 @@ export default function ProductInquiryForm({
           value={customerEmail}
           onChange={(e) => setCustomerEmail(e.target.value)}
           required
-          className="block w-full px-4 py-3 border border-gray-300 rounded-sm shadow-sm bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 transition-colors"
+          maxLength={254}
+          className="block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-sm shadow-sm bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 transition-colors"
           placeholder="john@example.com"
         />
       </div>
@@ -174,8 +173,10 @@ export default function ProductInquiryForm({
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           required
-          className="block w-full px-4 py-3 border border-gray-300 rounded-sm shadow-sm bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 transition-colors"
-          placeholder="I'm interested in this item..."
+          minLength={5}
+          maxLength={5000}
+          className="block w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-sm shadow-sm bg-white dark:bg-gray-900 text-gray-900 dark:text-white focus:outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 transition-colors"
+          placeholder="I'm interested in this item and would like to arrange pickup in Ottawa..."
         ></textarea>
       </div>
       <p className="text-sm text-gray-500 dark:text-gray-400 italic">
@@ -188,13 +189,16 @@ export default function ProductInquiryForm({
         <button
           type="submit"
           disabled={status === "submitting"}
-          className="w-full bg-red-900 text-white py-3.5 px-4 rounded-sm hover:bg-red-800 shadow-md transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-900 disabled:bg-red-200 disabled:cursor-not-allowed font-serif font-medium tracking-wide text-lg"
+          className="w-full bg-red-900 text-white py-3.5 px-4 rounded-sm hover:bg-red-800 shadow-md transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-900 disabled:bg-red-300 disabled:cursor-not-allowed font-serif font-medium tracking-wide text-lg"
         >
           {status === "submitting" ? "Sending..." : "Send Inquiry"}
         </button>
       </div>
       {feedbackMessage && status === "error" && (
-        <div className="bg-red-50 text-red-800 p-3 rounded-sm border border-red-100 text-sm text-center">
+        <div
+          role="alert"
+          className="bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-300 p-3 rounded-sm border border-red-200 dark:border-red-800 text-sm text-center"
+        >
           {feedbackMessage}
         </div>
       )}

@@ -1,9 +1,10 @@
 // frontend/src/app/[slug]/page.tsx
-
 import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import type { Metadata } from "next";
 import Link from "next/link";
+
+export const revalidate = 60;
 
 interface Page {
   id: number;
@@ -16,20 +17,19 @@ const strapiUrl =
   process.env.NEXT_PUBLIC_STRAPI_API_URL || "http://127.0.0.1:1337";
 
 async function getPageBySlug(slug: string): Promise<Page | null> {
-  const apiUrl = `${strapiUrl}/api/pages`;
+  const apiUrl = `${strapiUrl}/api/pages?filters[Slug][$eq]=${encodeURIComponent(
+    slug,
+  )}`;
   try {
     const res = await fetch(apiUrl, { next: { revalidate: 60 } });
     if (!res.ok) {
-      console.error("Failed to fetch the list of pages.");
+      console.error("Failed to fetch CMS page:", res.status);
       return null;
     }
     const responseData = await res.json();
-    const allPages: Page[] = responseData.data;
-    if (!allPages) return null;
-    const page = allPages.find((p) => p.Slug === slug);
-    return page || null;
+    return responseData.data?.[0] || null;
   } catch (error) {
-    console.error("Error fetching or processing pages:", error);
+    console.error("Error fetching page by slug:", error);
     return null;
   }
 }
@@ -45,22 +45,30 @@ export async function generateMetadata({
   if (!page) {
     return {
       title: "Page Not Found",
+      robots: {
+        index: false,
+        follow: false,
+      },
     };
   }
 
   const description = page.Content
-    ? page.Content.substring(0, 155).replace(/\s+/g, " ").trim() + "..."
+    ? page.Content.replace(/[#*_`>\[\]()]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .substring(0, 155) + "..."
     : `Learn more about ${page.Title} on AlpialCanada.`;
 
   return {
-    title: `${page.Title} | AlpialCanada`,
-    description: description,
+    title: page.Title,
+    description,
     alternates: {
       canonical: `/${slug}`,
     },
     openGraph: {
       title: `${page.Title} | AlpialCanada`,
-      description: description,
+      description,
+      url: `https://www.alpialcanada.com/${slug}`,
     },
   };
 }
@@ -111,10 +119,6 @@ export default async function StaticPage({
       </header>
 
       <article className="prose prose-lg prose-stone dark:prose-invert max-w-none animate-fade-in-up font-light leading-relaxed">
-        {/* 
-           Note: Ensure your Strapi content uses clean Markdown headers (##, ###) 
-           The 'prose-stone' class will automatically style them with warm gray tones.
-        */}
         <ReactMarkdown>{page.Content}</ReactMarkdown>
       </article>
     </div>

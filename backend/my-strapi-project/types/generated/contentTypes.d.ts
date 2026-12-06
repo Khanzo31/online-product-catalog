@@ -381,21 +381,29 @@ export interface ApiInquiryInquiry extends Struct.CollectionTypeSchema {
     singularName: 'inquiry';
   };
   options: {
-    draftAndPublish: true;
+    draftAndPublish: false;
   };
   attributes: {
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
-    CustomerEmail: Schema.Attribute.Email;
-    CustomerName: Schema.Attribute.String;
+    CustomerEmail: Schema.Attribute.Email & Schema.Attribute.Required;
+    CustomerName: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
       'api::inquiry.inquiry'
     > &
       Schema.Attribute.Private;
-    Message: Schema.Attribute.Text;
+    Message: Schema.Attribute.Text &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 5000;
+      }>;
     Product: Schema.Attribute.Relation<'oneToOne', 'api::product.product'>;
     publishedAt: Schema.Attribute.DateTime;
     updatedAt: Schema.Attribute.DateTime;
